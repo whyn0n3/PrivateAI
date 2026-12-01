@@ -1,0 +1,1 @@
+{"dark":{"background":"#080B12","surface":"#111827","text":"#F8FAFC","secondary":"#94A3B8"},"light":{"background":"#F8FAFC","surface":"#FFFFFF","text":"#111827","secondary":"#475569"},"oled":{"background":"#000000"},"accent":{"primary":"#8B5CF6","blue":"#3B82F6","cyan":"#22D3EE"},"motionMs":{"enter":160,"transition":220,"reduced":80,"disabled":0},"spacingUnit":4}

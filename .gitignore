@@ -221,3 +221,20 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local workstation inventory
+/ENVIRONMENT.local.md
+*.sqlite*
+*.db
+*.db-*
+*.gguf
+*.safetensors
+*.jks
+*.keystore
+*.pem
+*.key
+.env.*
+!.env.example
+node_modules/
+.gradle/
+local.properties
