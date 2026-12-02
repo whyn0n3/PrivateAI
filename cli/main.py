@@ -69,6 +69,11 @@ def main():
     agent = commands.add_parser('agent', help='Анализ выбранных TXT/Markdown в режиме чтения')
     agent.add_argument('goal')
     agent.add_argument('files', type=Path, nargs='+')
+    code = commands.add_parser('code', help='Редактировать выбранные файлы проекта с проверкой diff')
+    code.add_argument('goal')
+    code.add_argument('files', nargs='+')
+    code.add_argument('--workspace', required=True, type=Path)
+    code.add_argument('--read-only', action='store_true')
     commands.add_parser('tui').add_argument('--motion', choices=['full', 'reduced', 'disabled'], default='full')
     ask.add_argument('prompt')
     ask.add_argument('--chat-id')
@@ -94,7 +99,12 @@ def main():
             if not token:
                 raise ValueError('Сначала выполните login')
             client.headers['Authorization'] = 'Bearer ' + token
-            if args.command == 'agent':
+            if args.command == 'code':
+                from cli.project import project
+                from rich.console import Console
+                project(client, args.workspace, args.files, args.goal, console=Console(), read_only=args.read_only,
+                        approve=lambda question: input(question + ' [да/нет] ').strip().casefold() == 'да')
+            elif args.command == 'agent':
                 from cli.agent import analyze, snapshot
                 documents = snapshot(args.files)
                 print('Сервер:', args.server)

@@ -227,6 +227,7 @@ __marimo__/
 *.sqlite*
 *.db
 *.db-*
+*.privateai-bak
 *.gguf
 *.safetensors
 *.jks
