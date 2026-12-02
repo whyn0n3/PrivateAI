@@ -2,6 +2,7 @@ import hashlib
 import secrets
 import subprocess
 import sys
+import json
 
 from fastapi.testclient import TestClient
 from cli.update import update
@@ -18,6 +19,15 @@ def test_private_distribution(tmp_path,monkeypatch):
         data=platform.encode(); (folder/name).write_bytes(data); sums.append(hashlib.sha256(data).hexdigest()+'  '+name)
     (folder/'SHA256SUMS').write_text('\n'.join(sums))
     subprocess.run([sys.executable,'build-scripts/stage-release.py','0.1.1',str(folder),str(destination)],check=True)
+    def publish(version):
+        return subprocess.run([sys.executable,'build-scripts/stage-release.py',version,str(folder),str(destination)], capture_output=True)
+    pointer = destination/'current.json'
+    pointer.unlink()  # interrupted between installing the directory and switching the pointer
+    assert publish('0.1.1').returncode == 0
+    assert publish('0.1.1').returncode == 0
+    assert publish('0.1.0').returncode != 0 and json.loads(pointer.read_bytes())['version'] == '0.1.1'
+    (folder/'SHA256SUMS').write_text('\n'.join([*sums, sums[0]]))
+    assert publish('0.1.2').returncode != 0 and not (destination/'0.1.2').exists()
     monkeypatch.setenv('PRIVATEAI_RELEASE_DIR',str(destination));monkeypatch.setenv('PRIVATEAI_DB',str(tmp_path/'test.sqlite3'))
     monkeypatch.setenv('PRIVATEAI_INFERENCE','mock');monkeypatch.setenv('PRIVATEAI_ENV','development')
     with TestClient(app) as client:
