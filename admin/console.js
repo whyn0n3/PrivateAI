@@ -55,7 +55,7 @@ function render() {
   }
   const list = byId('users'); list.replaceChildren();
   for (const user of accounts.filter(u => u.name.toLowerCase().includes(byId('filter').value.toLowerCase()))) {
-    const row = document.createElement('li');
+    const row = document.createElement('tr');
     const title = document.createElement('strong'); title.textContent = user.name;
     const state = document.createElement('span'); state.textContent = user.blocked ? 'Заблокирован' : user.admin ? 'Администратор' : 'Пользователь';
     const button = document.createElement('button'); button.disabled = user.id === ownId;
@@ -64,12 +64,17 @@ function render() {
     const access = document.createElement('button'); access.textContent='Доступ'; access.onclick=()=>openAccess(user);
     const actions = document.createElement('details'), toggle = document.createElement('summary');
     toggle.textContent = 'Действия'; toggle.setAttribute('aria-label','Действия: '+user.name);
-    actions.append(toggle,button); row.append(title, state, access, actions); list.append(row);
+    actions.append(toggle,button);
+    for (const content of [title,state,access,actions]) row.insertCell().append(content);
+    list.append(row);
   }
-  if (!list.children.length) list.textContent = 'Пользователи не найдены.';
+  if (!list.children.length) {
+    const empty = list.insertRow().insertCell(); empty.colSpan = 4; empty.textContent = 'Пользователи не найдены.';
+  }
 }
 async function refresh() {
   notice('Загрузка…');
+  byId('overview').setAttribute('aria-busy','true');
   try {
     const [users, status, hardware, system, failures, model, counts] = await Promise.all([api('/api/admin/users'), api('/api/status'), api('/api/admin/gpu'), api('/api/admin/system'), api('/api/admin/errors'), api('/api/admin/model'), api('/api/admin/requests')]);
     byId('request-counts').textContent = `С запуска API · запросов: ${counts.total} · с ошибкой: ${counts.failed} · из них обрывов SSE: ${counts.stream_errors} · аккаунтов: ${users.length}`;
@@ -114,7 +119,7 @@ async function refresh() {
     byId('gpu').textContent = 'Нет измерения';
     for (const id of ['mode','active','queued']) byId(id).textContent = '—';
     notice(error.message); throw error;
-  }
+  } finally { byId('overview').setAttribute('aria-busy','false'); }
 }
 byId('login').onsubmit = async event => {
   event.preventDefault(); const form = event.currentTarget; const data = Object.fromEntries(new FormData(form));

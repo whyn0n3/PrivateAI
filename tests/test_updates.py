@@ -21,7 +21,7 @@ def test_private_distribution(tmp_path,monkeypatch):
     (folder/'SHA256SUMS').write_text('\n'.join(sums))
     def publish(version):
         return subprocess.run([sys.executable,'build-scripts/stage-release.py',version,str(folder),str(destination)], capture_output=True)
-    assert version_key(BETA) < version_key('0.1.0') < version_key('0.1.1')
+    assert version_key('0.1.0-beta.1') < version_key(BETA) < version_key('0.1.0') < version_key('0.1.1')
     assert publish(BETA).returncode == 0 and publish('0.1.1').returncode == 0
     pointer = destination/'current.json'
     pointer.unlink()  # interrupted between installing the directory and switching the pointer

@@ -38,6 +38,20 @@ h1 { letter-spacing:-.035em; margin:clamp(1.4rem,4vh,3rem) 0 .5rem; }
 #users details { padding:0; margin:0; }
 #users summary { color:var(--muted); }
 #users details[open] button { display:block; }
+.table-wrap { overflow:auto; }
+table { width:100%; border-collapse:collapse; text-align:left; }
+caption { text-align:left; color:var(--muted); padding:1rem 0; }
+th, td { padding:.65rem .75rem; border-bottom:1px solid var(--line); }
+th { color:var(--muted); font-size:.8rem; font-weight:500; }
+#overview[aria-busy="true"] .metrics strong { opacity:.65; background:var(--raised); border-radius:4px; }
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion="reduced"]):not([data-motion="disabled"]) button { transition:transform 140ms cubic-bezier(.2,.9,.32,1.25),background-color 160ms; }
+  :root:not([data-motion="reduced"]):not([data-motion="disabled"]) button:active { transform:scale(.97); }
+  :root:not([data-motion="reduced"]):not([data-motion="disabled"]) #overview[aria-busy="true"] .metrics strong {
+    background:linear-gradient(100deg,var(--panel) 25%,var(--raised) 50%,var(--panel) 75%); background-size:200% 100%; animation:shimmer 1s linear infinite;
+  }
+}
+@keyframes shimmer { to {background-position:-200% 0;} }
 #notice { color:var(--muted); font-size:.85rem; padding:.6rem 1rem; }
 button, input, select { accent-color:var(--accent); }
 @media (max-width:760px) {
