@@ -1,0 +1,5 @@
+# Домен, SSH и HTTPS
+1. Узнайте IPv4 и фактический порт SSH в панели провайдера. Направьте DNS-запись A своего домена на этот IP. Добавляйте AAAA только если IPv6 действительно ведёт на тот же сервер.
+2. На Windows выполните `Resolve-DnsName ai.example.org -Type A` со своим именем. После настройки firewall откройте **второе** SSH-соединение, не закрывая первое. Проверку ключа узла и настройку deploy key см. в [FIRST_SERVER.md](FIRST_SERVER.md).
+3. Разрешите необходимые входящие SSH, TCP 80 и 443. API, PostgreSQL и llama-server остаются во внутренней сети Compose. В `deploy/.env` имя `PRIVATEAI_DOMAIN` должно совпадать с DNS. Порядок запуска Caddy — [SERVER_SETUP.md](SERVER_SETUP.md).
+4. Проверьте с другого устройства `curl --fail https://ai.example.org/ready` без отключения проверки сертификата. При тайм-ауте сверяйте правила провайдера, DNS и состояние proxy. При 503 HTTPS уже работает, проверяйте БД и движок. При ошибке сертификата проверьте имя, часы и `docker compose logs --tail 40 proxy`.

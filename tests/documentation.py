@@ -15,6 +15,9 @@ def verify(root: Path) -> None:
             if not target.is_relative_to(root) or not target.is_file():
                 errors.append(f'{guide.relative_to(root)}: {link}')
     spec = (root / 'MASTER_SPEC.md').read_text(encoding='utf-8')
+    for path in re.findall(r'^- (docs/[A-Z_]+\.md) —', spec, re.M):
+        if not (root / path).is_file():
+            errors.append('Отсутствует обязательное руководство: ' + path)
     matrix = (root / 'docs/COMPLIANCE.md').read_text(encoding='utf-8')
     numbers = [str(i) for i in range(1, 37)]
     if re.findall(r'^## (\d+)\.', spec, re.M) != numbers or re.findall(r'^\| (\d+) \|', matrix, re.M) != numbers:
