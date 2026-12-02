@@ -1,4 +1,7 @@
 <resources>
+    <string name="workspace">Your workspace</string>
+    <string name="attachments">Attachments</string>
+    <string name="new_conversation">New conversation</string>
     <string name="connect">Connect to your server</string>
     <string name="unknown">unknown</string>
     <string name="no_release">No published release</string>

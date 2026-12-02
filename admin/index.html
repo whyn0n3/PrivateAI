@@ -2,26 +2,35 @@
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark light"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"><title>PrivateAI · Управление</title><link rel="stylesheet" href="style.css"><script type="module" src="console.js"></script></head>
 <body><header><strong><span class="mark" aria-hidden="true">◈</span> PrivateAI</strong><span>Консоль администратора</span><button id="theme" aria-label="Переключить тему">◐ Тема</button><label for="motion">Анимации</label><select id="motion"><option value="system">Системные</option><option value="full">Полные</option><option value="reduced">Сокращённые</option><option value="disabled">Выключены</option></select></header>
 <main><form id="login"><small>PRIVATEAI / ACCESS</small><h1>Вход в консоль</h1><p>Используйте учётную запись администратора сервера.</p><label>Имя пользователя<input name="name" autocomplete="username" required maxlength="64"></label><label>Пароль<input name="password" autocomplete="current-password" type="password" required maxlength="128"></label><button class="primary">Войти</button></form>
-<section id="overview" hidden><small>СИСТЕМА / OVERVIEW</small><div class="row"><h1>Обзор сервера</h1><button id="logout">Выйти</button></div><div class="metrics"><article><label>Движок</label><strong id="mode">—</strong></article><article><label>Генерации</label><strong id="active">—</strong></article><article><label>В очереди</label><strong id="queued">—</strong></article></div>
-<section aria-label="Мониторинг GPU"><h2>GPU сервера</h2><p id="gpu">Нет измерения</p></section>
+<section id="overview" hidden><nav id="navigation" aria-label="Разделы консоли"><small>РАБОЧАЯ ОБЛАСТЬ</small>
+<a href="#dashboard">Обзор</a><a href="#accounts">Пользователи</a><a href="#models">Модели</a><a href="#monitor">Мониторинг</a><a href="#queue">Очередь</a><a href="#keys">API-ключи</a><a href="#logs">Журнал</a><a href="#backups">Резервные копии</a></nav>
+<div class="workspace"><div class="row tools"><small>OBSIDIAN / CONSOLE</small><button id="open-commands" aria-haspopup="dialog">Команды · Ctrl+K</button><button id="refresh">Обновить</button><button id="logout">Выйти</button></div>
+<section id="dashboard" class="page"><h1 tabindex="-1">Обзор сервера</h1><p>Состояние на момент последнего обновления.</p>
+<div class="metrics"><article><label>Движок</label><strong id="mode">—</strong></article><article><label>Генерации</label><strong id="active">—</strong></article><article><label>В очереди</label><strong id="queued">—</strong></article></div>
+<section class="load-panel"><div class="load-title"><h2>Нагрузка системы</h2><a href="#monitor">Мониторинг →</a></div>
+<div class="load-readings"><label>Процессор <output id="cpu-reading">—</output><meter id="cpu-meter" min="0" max="100" hidden></meter></label>
+<label>Память <output id="ram-reading">—</output><meter id="ram-meter" min="0" max="100" hidden></meter></label></div>
+<svg viewBox="0 0 600 90" width="100%" height="90" role="img" aria-label="История загрузки CPU"><polyline id="overview-curve" fill="none" stroke="currentColor" stroke-width="2"/></svg></section>
+<p id="request-counts">Нет данных о запросах</p></section>
+<section id="models" class="page" hidden><h1 tabindex="-1">Модели</h1>
 <p id="residency">Состояние модели неизвестно</p>
 <button id="model-admission" disabled>Приём генераций</button>
-<button id="open-commands" aria-haspopup="dialog">Команды · Ctrl+K</button>
-<p id="request-counts">Нет данных о запросах</p>
-<button id="new-account" aria-haspopup="dialog">Создать пользователя</button>
+ </section><section id="queue" class="page" hidden><h1 tabindex="-1">Очередь</h1><p>Запросы, ожидающие свободного слота генерации.</p><p id="queue-state">Нет измерения</p></section>
+<section id="keys" class="page" hidden><h1 tabindex="-1">API-ключи и сессии</h1><p>Выберите аккаунт для просмотра срока действия и отзыва доступа.</p><ul id="key-accounts"></ul></section>
 <dialog id="account-dialog" aria-labelledby="account-title"><form id="account-form"><h2 id="account-title">Новый пользователь</h2>
 <label>Имя новой учётной записи<input name="name" required maxlength="64" autocomplete="off"></label>
 <label>Пароль новой учётной записи<input name="password" required minlength="12" maxlength="128" type="password" autocomplete="new-password"></label>
 <p>Будет создан обычный пользователь без прав администратора.</p><button type="button" id="cancel-account">Отмена</button> <button type="submit" class="primary">Создать</button><p id="account-result" aria-live="polite"></p></form></dialog>
+<section id="monitor" class="page" hidden><h1 tabindex="-1">Мониторинг</h1><h2>GPU сервера</h2><p id="gpu">Нет измерения</p>
 <details><summary>История производительности</summary>
 <label for="performance-series">Показатель</label>
 <select id="performance-series"><option value="ram">RAM, %</option><option value="temperature">Температура GPU 0, °C</option><option value="speed">Скорость генерации, токенов/с</option></select>
 <p id="performance-value" aria-live="polite"></p>
 <svg id="performance-chart" viewBox="0 0 600 90" width="100%" height="90" role="img" aria-label="Измерения выбранного показателя"><polyline id="performance-curve" fill="none" stroke="currentColor" stroke-width="2"/></svg></details>
-<details id="backup"><summary>Резервная копия</summary><p id="backup-status" aria-live="polite">Нет данных</p><p>Отметка относится к созданию копии. Восстановление и вынос копии за пределы сервера проверяются отдельно.</p></details>
-<details><summary>Ошибки HTTP</summary><p>Последние 100 ошибок с запуска API. Обновите обзор для получения новых записей.</p><ul id="errors"></ul></details>
 <details id="telemetry"><summary>Процессор, память и диск</summary><p id="system">Нет измерения</p><label>История CPU <input id="sample" type="range" min="0" max="0" value="0"></label><p id="point"></p><svg id="cpu-chart" viewBox="0 0 600 90" width="100%" height="90" role="img" aria-label="Загрузка CPU в процентах по измерениям"><polyline id="curve" fill="none" stroke="currentColor" stroke-width="2"/></svg></details>
-<div class="row"><h2>Пользователи</h2><button id="refresh">Обновить</button></div><div class="row"><input id="filter" aria-label="Поиск пользователей" placeholder="Поиск по имени"><button class="primary" id="invite">Создать приглашение</button></div><output id="code" hidden></output><ul id="users"></ul></section><p role="status" aria-live="polite" id="notice"></p></main>
+</section><section id="backups" class="page" hidden><h1 tabindex="-1">Резервные копии</h1><details id="backup"><summary>Резервная копия</summary><p id="backup-status" aria-live="polite">Нет данных</p><p>Отметка относится к созданию копии. Восстановление проверяется отдельно.</p></details></section>
+<section id="logs" class="page" hidden><h1 tabindex="-1">Журнал</h1><details><summary>Ошибки HTTP</summary><p>Последние 100 ошибок с запуска API.</p><ul id="errors"></ul></details></section>
+<section id="accounts" class="page" hidden><h1 tabindex="-1">Пользователи</h1><div class="row"><input id="filter" aria-label="Поиск пользователей" placeholder="Поиск по имени"><button id="new-account" aria-haspopup="dialog">Создать пользователя</button><button class="primary" id="invite">Создать приглашение</button></div><output id="code" hidden></output><div class="table-wrap"><table><caption>Доступ пользователей</caption><thead><tr><th>Аккаунт</th><th>Статус</th><th>Доступ</th><th>Операции</th></tr></thead><tbody id="users"></tbody></table></div></section></div></section><p role="status" aria-live="polite" id="notice"></p></main>
 <dialog id="access"><h2 id="access-title">Доступ</h2><label>Лимит запросов <input id="limit" type="number" min="1" max="16"></label><button id="save-limit">Сохранить лимит</button><button id="change-role" hidden>Изменить роль</button><ul id="credentials"></ul><p id="access-note" aria-live="polite"></p><button id="close-access">Закрыть</button><button id="erase-user" hidden>Удалить аккаунт и диалоги</button></dialog>
 <dialog id="commands" aria-labelledby="commands-title"><h2 id="commands-title">Команды консоли</h2><label>Поиск команды <input id="command-search" autocomplete="off"></label><ul id="command-list"></ul><button id="close-commands">Закрыть</button></dialog>
 <dialog id="confirm"><h2>Изменить доступ?</h2><p id="question"></p><button id="cancel" autofocus>Отмена</button> <button id="apply">Подтвердить</button></dialog></body></html>

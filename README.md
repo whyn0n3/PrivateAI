@@ -4,7 +4,7 @@
 
 PrivateAI соединяет Windows-терминал и Android с вашим сервером `llama.cpp`. Один аккаунт видит свои диалоги на обоих устройствах. Доступ к рабочему столу и файлам подтверждается на компьютере: сервер не может запустить локальный инструмент сам.
 
-**Предварительная версия `v0.1.0-beta.1`** · [Состав и ограничения](docs/releases/v0.1.0-beta.1.md) · [Релизы](https://github.com/whyn0n3/PrivateAI/releases) · [Матрица готовности](docs/COMPLIANCE.md). Тестовая поставка содержит EXE без Authenticode и устанавливаемый debug APK. Испытания целевой модели на A5000 ещё не выполнены.
+**[PrivateAI Obsidian v0.1.0-beta.2](https://github.com/whyn0n3/PrivateAI/releases/tag/v0.1.0-beta.2)** · [Состав и ограничения](docs/releases/v0.1.0-beta.2.md) · [Развёртывание на A5000](docs/FIRST_SERVER.md) · [Матрица готовности](docs/COMPLIANCE.md). Предварительная поставка содержит EXE без Authenticode и устанавливаемый debug APK. Испытания целевой модели на A5000 ещё не выполнены.
 
 | Хочу… | С чего начать |
 |---|---|
@@ -14,15 +14,25 @@ PrivateAI соединяет Windows-терминал и Android с вашим �
 | Обслуживать установку | [Консоль](docs/ADMIN_GUIDE.md) · [База и восстановление](docs/POSTGRES.md) · [Диагностика](docs/TROUBLESHOOTING.md) |
 | Проверить код и сборку | [Разработка](docs/DEVELOPMENT.md) · [API](docs/API.md) · [Лицензии](docs/DEPENDENCIES.md) · [Процедура выпуска](docs/RELEASE.md) |
 
-### Клиенты в работе
-<img src="docs/screenshots/android-chat.png" height="300" alt="Чат на эмуляторе Android с тестовым ответом"> <img src="docs/screenshots/computer-panel.png" width="440" alt="Реальная панель разрешений Windows на тестовой форме">
+### PrivateAI Obsidian · beta.2
+
+[Описание обновления](docs/releases/v0.1.0-beta.2.md) · [Дизайн-система](DESIGN_SYSTEM.md) · [PR №2](https://github.com/whyn0n3/PrivateAI/pull/2)
+
+| Интерфейс | До | После |
+|---|---|---|
+| Android | [Исходный чат](docs/screenshots/redesign/android-before.png) | [Новый диалог](docs/screenshots/redesign/android-new.png) · [Ответ и редактор](docs/screenshots/redesign/android-after.png) |
+| Терминал | [Исходная компоновка](docs/screenshots/redesign/tui-before.svg) | [Рабочее пространство](docs/screenshots/redesign/tui-after.svg) |
+| Веб-консоль | [Единая страница](docs/screenshots/redesign/admin-before.png) | [Обзор сервера](docs/screenshots/redesign/admin-after.png) · [Светлая тема при 390 px](docs/screenshots/redesign/admin-mobile.png) |
+| Computer Use | [Исходная панель](docs/screenshots/redesign/computer-before.png) | [Компактная панель](docs/screenshots/redesign/computer-after.png) · [Центр управления](docs/screenshots/redesign/computer-center.png) |
+
+<img src="docs/screenshots/redesign/android-after.png" height="300" alt="Чат на Android с явно обозначенным Mock-ответом"> <img src="docs/screenshots/redesign/computer-after.png" width="360" alt="Компактная панель на синтетическом Windows-маршруте">
 
 <details><summary>Анимации веб-консоли — открыть демонстрации</summary>
 
-Кадры сняты в Edge на локальном тестовом API. Первая запись показывает открытие палитры с клавиатуры, вторая — диалог создания аккаунта. Записи замедлены, чтобы был виден переход.
+Кадры сняты в Edge на локальном тестовом API после финальной полировки. Первая запись показывает переход от обзора к палитре команд, вторая — открытие формы на странице пользователей. Записи замедлены, чтобы был виден переход.
 
-![Открытие палитры команд](docs/screenshots/command-palette.gif)
-![Открытие формы создания аккаунта](docs/screenshots/create-account.gif)
+![Открытие палитры команд](docs/screenshots/redesign/command-palette.gif)
+![Открытие формы создания аккаунта](docs/screenshots/redesign/create-account.gif)
 
 </details>
 
@@ -51,11 +61,11 @@ $env:PRIVATEAI_INFERENCE='mock'
 
 Полноэкранный интерфейс: `.\dist\PrivateAI-Windows-x64.exe tui`. `F2` переключает историю, `F3` — светлую и тёмную темы, `Ctrl+N` создаёт новый диалог, `Ctrl+S` прерывает поток, `Ctrl+Q` выходит. Для терминалов с ограниченной графикой используйте `tui --motion disabled` либо команду `ask`.
 
-![Терминал PrivateAI: проверка на синтетическом диалоге](docs/screenshots/tui.svg)
+![Терминал PrivateAI: проверка на синтетическом диалоге](docs/screenshots/redesign/tui-after.svg)
 
 [Веб-консоль](docs/ADMIN_GUIDE.md) доступна у запущенного API по `/admin/`. [Управление устройствами, ключами и экспорт из CLI](docs/CLI_SETUP.md).
 
-![Панель PrivateAI: тестовые аккаунты, Mock Inference](docs/screenshots/admin.png)
+![Панель PrivateAI: тестовые аккаунты, Mock Inference](docs/screenshots/redesign/admin-after.png)
 
 Если EXE ещё не собран, замените `.\dist\PrivateAI-Windows-x64.exe` на `.\.venv\Scripts\python.exe -m cli.main`. Для сборки установите `pyinstaller==6.22.3` в `.venv` и выполните `pwsh -File cli/build.ps1`. В Linux используйте `.venv/bin/python`; для сохранения входа нужен рабочий системный keyring.
 

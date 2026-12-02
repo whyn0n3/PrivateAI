@@ -7,7 +7,7 @@ try {
     & .venv/Scripts/python.exe build-scripts/python-notices.py build/THIRD-PARTY-NOTICES.txt cli/requirements.txt
     if ($LASTEXITCODE) { throw 'Не удалось собрать лицензии клиентских зависимостей' }
     if ($env:PRIVATEAI_BUILD_TAG) {
-        if ($env:PRIVATEAI_BUILD_TAG -cnotmatch '^v(0\.1\.0-beta\.1|(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){2})$') { throw 'Неверная версия тега' }
+        if ($env:PRIVATEAI_BUILD_TAG -cnotmatch '^v(0\.1\.0-beta\.[12]|(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){2})$') { throw 'Неверная версия тега' }
         New-Item -ItemType Directory -Force build | Out-Null
         $Matches[1] | Set-Content -Encoding ascii build/release-version.txt
         $versionArgs = @('--add-data', 'build/release-version.txt:shared')

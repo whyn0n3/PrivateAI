@@ -1,6 +1,6 @@
 ﻿param([Parameter(Mandatory)][string]$Target,[Parameter(Mandatory)][string]$Staged,
       [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$Hash,
-      [Parameter(Mandatory)][ValidatePattern('^(?:0\.1\.0-beta\.1|\d+\.\d+\.\d+)$')][string]$Version,[int]$ParentId)
+      [Parameter(Mandatory)][ValidatePattern('^(?:0\.1\.0-beta\.[12]|\d+\.\d+\.\d+)$')][string]$Version,[int]$ParentId)
 $ErrorActionPreference='Stop'
 try {
     if ($ParentId -gt 0 -and (Get-Process -Id $ParentId -ErrorAction SilentlyContinue)) { Wait-Process -Id $ParentId -Timeout 60 }

@@ -2,6 +2,17 @@ const byId = id => document.getElementById(id);
 let token = '', accounts = [], ownId, selected;
 let samples = [];
 let series = {ram:[], temperature:[], speed:[]};
+function showPage(hash = location.hash) {
+  const links = [...byId('navigation').querySelectorAll('a')];
+  const active = links.find(link => link.hash === hash) || links[0];
+  for (const link of links) {
+    byId(link.hash.slice(1)).hidden = link !== active;
+    if (link === active) link.setAttribute('aria-current','page');
+    else link.removeAttribute('aria-current');
+  }
+  byId(active.hash.slice(1)).querySelector('h1').focus({preventScroll:true});
+}
+window.addEventListener('hashchange', () => { if (!byId('overview').hidden) showPage(); });
 function drawPerformance() {
   const selector = byId('performance-series');
   const rows = series[selector.value].filter(row => Number.isFinite(row.value));
@@ -22,6 +33,15 @@ function drawTelemetry(data) {
   byId('curve').setAttribute('points',samples.map(s => `${(s.time-start)*600/span},${89-s.cpu*.88}`).join(' '));
   slider.oninput = () => { const s = samples[Number(slider.value)]; byId('point').textContent = s ? `${new Date(s.time*1000).toLocaleTimeString()} · CPU ${s.cpu}%` : ''; };
   slider.oninput();
+  for (const key of ['cpu','ram']) {
+    const value = last?.[key], meter = byId(`${key}-meter`);
+    meter.hidden = !Number.isFinite(value);
+    byId(`${key}-reading`).textContent = meter.hidden ? 'Нет измерения' : `${value}%`;
+    if (!meter.hidden) meter.value = value;
+  }
+  byId('overview-curve').setAttribute('points',byId('curve').getAttribute('points'));
+  const chart = byId('overview-curve').ownerSVGElement;
+  chart.classList.toggle('no-history',samples.length < 2);
 }
 const notice = text => { byId('notice').textContent = text; };
 
@@ -33,21 +53,33 @@ async function api(path, method = 'GET', data) {
   return response.json();
 }
 function render() {
+  const keys = byId('key-accounts'); keys.replaceChildren();
+  for (const user of accounts) {
+    const item = document.createElement('li'), access = document.createElement('button');
+    access.textContent = user.name; access.onclick = () => openAccess(user); item.append(access); keys.append(item);
+  }
   const list = byId('users'); list.replaceChildren();
   for (const user of accounts.filter(u => u.name.toLowerCase().includes(byId('filter').value.toLowerCase()))) {
-    const row = document.createElement('li');
+    const row = document.createElement('tr');
     const title = document.createElement('strong'); title.textContent = user.name;
     const state = document.createElement('span'); state.textContent = user.blocked ? 'Заблокирован' : user.admin ? 'Администратор' : 'Пользователь';
     const button = document.createElement('button'); button.disabled = user.id === ownId;
     button.textContent = user.blocked ? 'Разблокировать' : 'Заблокировать';
     button.onclick = () => { selected = user; byId('question').textContent = `${button.textContent} ${user.name}? ${user.blocked ? 'Потребуется новый вход.' : 'Все ключи и сессии будут отозваны.'}`; byId('confirm').showModal(); };
     const access = document.createElement('button'); access.textContent='Доступ'; access.onclick=()=>openAccess(user);
-    row.append(title, state, access, button); list.append(row);
+    const actions = document.createElement('details'), toggle = document.createElement('summary');
+    toggle.textContent = 'Действия'; toggle.setAttribute('aria-label','Действия: '+user.name);
+    actions.append(toggle,button);
+    for (const content of [title,state,access,actions]) row.insertCell().append(content);
+    list.append(row);
   }
-  if (!list.children.length) list.textContent = 'Пользователи не найдены.';
+  if (!list.children.length) {
+    const empty = list.insertRow().insertCell(); empty.colSpan = 4; empty.textContent = 'Пользователи не найдены.';
+  }
 }
 async function refresh() {
   notice('Загрузка…');
+  byId('overview').setAttribute('aria-busy','true');
   try {
     const [users, status, hardware, system, failures, model, counts] = await Promise.all([api('/api/admin/users'), api('/api/status'), api('/api/admin/gpu'), api('/api/admin/system'), api('/api/admin/errors'), api('/api/admin/model'), api('/api/admin/requests')]);
     byId('request-counts').textContent = `С запуска API · запросов: ${counts.total} · с ошибкой: ${counts.failed} · из них обрывов SSE: ${counts.stream_errors} · аккаунтов: ${users.length}`;
@@ -77,10 +109,12 @@ async function refresh() {
     byId('gpu').textContent = hardware.available ? hardware.gpus.map(g =>
       `${g.name} · ${g.temperature_c ?? '—'} °C · загрузка ${g.utilization_pct ?? '—'} % · VRAM ${g.memory_used_mib ?? '—'} / ${g.memory_total_mib ?? '—'} МиБ`).join(' | ') : 'Телеметрия NVIDIA недоступна';
     accounts = users; render();
+    byId('queue-state').textContent = `В работе: ${status.active} · Ожидают: ${status.queued}`;
     for (const [id, value] of Object.entries({mode:status.inference, active:status.active, queued:status.queued})) byId(id).textContent = value;
     notice('Данные обновлены');
   } catch (error) {
     accounts = []; render();
+    byId('queue-state').textContent = 'Нет измерения';
     byId('request-counts').textContent = 'Нет данных о запросах';
     byId('errors').replaceChildren();
     byId('residency').textContent = 'Состояние модели неизвестно';
@@ -90,7 +124,7 @@ async function refresh() {
     byId('gpu').textContent = 'Нет измерения';
     for (const id of ['mode','active','queued']) byId(id).textContent = '—';
     notice(error.message); throw error;
-  }
+  } finally { byId('overview').setAttribute('aria-busy','false'); }
 }
 byId('login').onsubmit = async event => {
   event.preventDefault(); const form = event.currentTarget; const data = Object.fromEntries(new FormData(form));
@@ -98,7 +132,7 @@ byId('login').onsubmit = async event => {
   try {
     token = (await api('/api/auth/login','POST',{...data, device:'Веб-консоль'})).access_token;
     ownId = (await api('/api/users/me')).id;
-    await refresh(); form.hidden = true; byId('overview').hidden = false; byId('filter').focus();
+    await refresh(); form.hidden = true; byId('overview').hidden = false; showPage();
   } catch (error) {
     if (token) await api('/api/auth/logout','POST').catch(() => {});
     token = ''; notice(error.message);
@@ -131,6 +165,8 @@ function renderCommands() {
     button.onclick = () => {
       byId('commands').close();
       const target = byId(id), details = target.closest('details');
+      const page = target.closest('.page');
+      if (page) { history.pushState(null,'','#'+page.id); showPage(); }
       if (details) { details.open = true; details.querySelector('summary').focus(); }
       else { target.focus(); if (id === 'refresh') target.click(); }
     };

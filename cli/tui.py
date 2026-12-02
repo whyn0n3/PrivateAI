@@ -11,6 +11,7 @@ from textual.events import Key
 from cli.language import text as tr
 
 import httpx
+from rich.text import Text
 from textual import on, work
 from textual.app import App, ComposeResult, SystemCommand
 from textual.suggester import SuggestFromList
@@ -55,16 +56,17 @@ class Workspace(App):
     TITLE = 'PrivateAI'
     CSS = '''
     Screen { background: $background; }
-    #brand { height: 3; padding: 1 2 0 2; color: $accent; text-style: bold; }
-    #sidebar { width: 28; background: $panel; padding: 1; }
+    #brand { height: 3; padding: 0 2; content-align: left middle; color: $text; border-bottom: solid $panel; }
+    #sidebar { width: 25%; min-width: 20; max-width: 32; background: $panel; padding: 1 2; }
     #sidebar Label { color: $text-muted; }
     #chats { background: transparent; }
-    #body { padding: 1 2; }
+    #body { padding: 0 2; }
     #timeline { height: 1fr; }
-    #status { height: 2; color: $accent; }
-    #draft { border: tall $accent; }
+    #status { height: auto; max-height: 3; color: $text-muted; padding: 0 1; }
+    #draft { background: $panel; border: none; border-left: tall $accent; padding: 1; height: 3; }
+    #welcome { height: auto; padding: 2 1; color: $text-muted; }
     #thinking { height: 1; color: $accent; }
-    .turn { padding: 1; margin-bottom: 1; background: $panel; }
+    .turn { padding: 0 1; margin: 1 0 1 0; color: $text; }
     .reply { padding: 0 1; margin-bottom: 1; }
     '''
     BINDINGS = [('ctrl+n', 'new_chat', tr('Новый', 'New')), ('ctrl+s', 'stop', tr('Стоп', 'Stop')),
@@ -75,8 +77,8 @@ class Workspace(App):
         tokens = json.loads((Path(__file__).resolve().parents[1] / 'design/tokens/theme.json').read_text('utf8'))
         for variant in ('dark', 'light'):
             colors = tokens[variant]
-            self.register_theme(Theme(name='privateai-' + variant, primary=tokens['accent']['primary'],
-                                      accent=tokens['accent']['cyan'] if variant == 'dark' else '#5B21B6',
+            self.register_theme(Theme(name='privateai-' + variant, primary=colors['accent'],
+                                      accent=colors['accent'],
                                       background=colors['background'], surface=colors['surface'], panel=colors['surface'],
                                       foreground=colors['text'], dark=variant == 'dark'))
         self.client = client
@@ -88,6 +90,7 @@ class Workspace(App):
         self.profile = 'chat'
         self.model = None
         self.motion = motion
+        self._narrow = False
         self.failed_prompt: str | None = None
         self.document: Document | None = None
         self.input_history: list[str] = []
@@ -108,18 +111,18 @@ class Workspace(App):
             yield SystemCommand(title, name, lambda cmd=name: self.command(cmd))
 
     def compose(self) -> ComposeResult:
-        yield Static('◈   P R I V A T E   /   A I', id='brand')
+        yield Static('[b]◈  PrivateAI[/b]   /   ' + tr('Диалог','Conversation'), id='brand')
         with Horizontal():
             with Vertical(id='sidebar'):
-                yield Label(tr('БИБЛИОТЕКА ДИАЛОГОВ', 'CONVERSATIONS'))
+                yield Label(tr('История диалогов', 'Conversations'))
                 yield ListView(id='chats')
             with Vertical(id='body'):
-                yield Static(tr('Подключение…', 'Connecting…'), id='status', markup=False)
                 with VerticalScroll(id='timeline'):
-                    yield Static(tr('Новый диалог\nВведите вопрос, чтобы начать.', 'New conversation\nEnter a question to start.'), classes='turn')
+                    yield Static(tr('Начните диалог\n\nЗадайте вопрос или выберите команду · Ctrl+P', 'Start a conversation\n\nAsk a question or choose a command · Ctrl+P'), id='welcome')
                 yield LoadingIndicator(id='thinking')
                 yield Input(placeholder=tr('Сообщение или /команда · Ctrl+P палитра', 'Message or /command · Ctrl+P for command palette'), id='draft',
                             suggester=SuggestFromList(self.commands))
+                yield Static(tr('Подключение…', 'Connecting…'), id='status', markup=False)
         yield Footer()
 
     async def on_mount(self):
@@ -139,6 +142,11 @@ class Workspace(App):
 
     def status(self, value: str):
         self.query_one('#status', Static).update(value)
+
+    def on_resize(self, event):
+        if self.query('#sidebar') and (event.size.width < 80) != self._narrow:
+            self._narrow = event.size.width < 80
+            self.query_one('#sidebar').display = not self._narrow
 
     async def refresh_chats(self):
         chats = (await self.client.get('/api/chats')).raise_for_status().json()
@@ -197,7 +205,10 @@ class Workspace(App):
     def bubble(self, role: str, text: str):
         if role == 'assistant':
             return Markdown(text, classes='reply', open_links=False)
-        return Static(text, classes='turn', markup=False)
+        message = Text(tr('Вы','You') + '\n', style='')
+        message.stylize('bold', 0, len(message)-1)
+        message.append(text)
+        return Static(message, classes='turn', markup=False)
 
     @on(Input.Submitted)
     async def submit(self, event: Input.Submitted):
