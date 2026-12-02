@@ -1,4 +1,5 @@
 # Android: сборка и установка
+CI использует уже установленный на `ubuntu-latest` `cmdline-tools/latest/bin/sdkmanager`; устаревший пакет `tools` не запрашивается. В workflow собираются обе конфигурации, для установки публикуется debug-артефакт.
 Проверено на Windows с JDK 17, Gradle 9.4.0, Android SDK API 37.0 и Build Tools 36.0.0. Из корня проекта:
 ```powershell
 .\android\gradlew.bat -p android :app:assembleDebug :app:assembleRelease
