@@ -3,7 +3,7 @@ on:
   push:
     tags: ['v[0-9]*']
   pull_request:
-    paths: ['server/**', 'shared/**', 'cli/**', 'tests/**', 'admin/**', 'android/**', 'design/**', 'deploy/**', 'build-scripts/**', 'docs/**', '*.md', '.dockerignore', '.github/workflows/python.yml']
+    paths: ['server/**', 'shared/**', 'cli/**', 'tests/**', 'benchmarks/**', 'admin/**', 'android/**', 'design/**', 'deploy/**', 'build-scripts/**', 'docs/**', '*.md', '.dockerignore', '.github/workflows/python.yml']
   workflow_dispatch:
 permissions:
   contents: read
