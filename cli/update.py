@@ -43,7 +43,8 @@ def update(client, *, confirm, show):
         shell=Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
         try:
             process=subprocess.Popen([str(shell),'-NoProfile','-NonInteractive','-File',str(script_path),
-                '-Target',str(target),'-Staged',str(staged),'-Hash',release.windows.sha256,'-ParentId',str(os.getpid())],
+                '-Target',str(target),'-Staged',str(staged),'-Hash',release.windows.sha256,
+                '-Version',release.version,'-ParentId',str(os.getpid())],
                 stdin=subprocess.DEVNULL)
             handed_off=True
         except OSError:
