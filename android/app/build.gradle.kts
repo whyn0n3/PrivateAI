@@ -10,6 +10,7 @@ android {
     buildFeatures { compose = true }
 }
 dependencies {
+    implementation("org.commonmark:commonmark:0.24.0")
     implementation("androidx.room:room-runtime:2.8.4")
     ksp("androidx.room:room-compiler:2.8.4")
     implementation("androidx.activity:activity-compose:1.10.1")

@@ -34,6 +34,7 @@ import java.nio.ByteBuffer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -321,7 +322,10 @@ private fun Screen(vm: ChatState) {
                     }
                 } } else {
                     val list = rememberLazyListState()
-                    if (vm.lines.isEmpty()) Text(stringResource(R.string.empty_chat), color=colors.onSurfaceVariant)
+                    if (vm.lines.isEmpty()) {
+                        Image(painterResource(R.drawable.empty_conversation),contentDescription=null)
+                        Text(stringResource(R.string.empty_chat), color=colors.onSurfaceVariant)
+                    }
                     val scrolling = rememberCoroutineScope()
                     LaunchedEffect(vm.lines.size) { if (vm.lines.isNotEmpty()) list.scrollToItem(vm.lines.lastIndex) }
                     LazyColumn(Modifier.weight(1f), state=list, verticalArrangement = Arrangement.spacedBy(8.dp)) { items(vm.lines) { line ->
@@ -337,6 +341,7 @@ private fun Screen(vm: ChatState) {
                     }
                     OutlinedTextField(draft, { draft = it }, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.message)) }, maxLines = 5)
                     if (!vm.busy && vm.retryDraft != null && draft.isEmpty()) TextButton(onClick = { draft = vm.takeRetryDraft() }) {
+                        Image(painterResource(R.drawable.interrupted_reply),contentDescription=null,modifier=Modifier.size(20.dp))
                         Text(stringResource(R.string.restore_draft))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -394,36 +399,15 @@ private fun Screen(vm: ChatState) {
 @Composable
 private fun MessageBody(text: String) {
     val clipboard = LocalClipboardManager.current
+    val blocks = remember(text) { markdownBlocks(text) }
     Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        text.split("```").forEachIndexed { index, part ->
-            if (index % 2 == 1) Surface(color=MaterialTheme.colorScheme.surface,shape=MaterialTheme.shapes.small) {
-                val code = part.substringAfter('\n',part)
+        blocks.forEach { block ->
+            if (block.code) Surface(color=MaterialTheme.colorScheme.surface,shape=MaterialTheme.shapes.small) {
+                val code = block.body.text
                 Column { Text(code, Modifier.padding(8.dp),fontFamily=FontFamily.Monospace)
                     TextButton(onClick={clipboard.setText(AnnotatedString(code))}) { Text(stringResource(R.string.copy_code)) }
                 }
-            } else part.lines().forEach { line ->
-                when {
-                    line.startsWith("# ") || line.startsWith("## ") -> Text(line.trimStart('#',' '),fontWeight=FontWeight.Bold)
-                    line.startsWith("- ") -> Text("• " + line.drop(2))
-                    line.startsWith("> ") -> Text(inlineMarkdown("│ " + line.drop(2)),fontStyle=FontStyle.Italic)
-                    line.isNotBlank() -> Text(inlineMarkdown(line))
-                }
-            }
+            } else Text(block.body)
         }
     }
-}
-
-private val spans = Regex("\\*\\*([^*\\n]+)\\*\\*|`([^`\\n]+)`|\\*([^*\\n]+)\\*")
-private fun inlineMarkdown(line: String) = buildAnnotatedString {
-    var last = 0
-    for (match in spans.findAll(line)) {
-        append(line.substring(last,match.range.first))
-        when {
-            match.groups[1] != null -> withStyle(SpanStyle(fontWeight=FontWeight.Bold)) { append(match.groupValues[1]) }
-            match.groups[2] != null -> withStyle(SpanStyle(fontFamily=FontFamily.Monospace)) { append(match.groupValues[2]) }
-            else -> withStyle(SpanStyle(fontStyle=FontStyle.Italic)) { append(match.groupValues[3]) }
-        }
-        last = match.range.last+1
-    }
-    append(line.substring(last))
 }

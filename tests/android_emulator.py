@@ -101,6 +101,7 @@ def run(serial, vision=False, update_apk=None, screenshot=None, upgrade_apk=None
             find('Подключено'); tap(find('Модель')); find('privateai-mock'); find('Температура')
             tap(find('Анимации:')); find('Анимации:'); tap(find('Готово'))
             tap(find('Новый'))
+            find('Пока нет сообщений')
             adb('reverse','--remove',f'tcp:{port}')
             fill(0, 'RetryFixture'); tap(find('Отправить')); tap(find('Вернуть вопрос в черновик'))
             assert find(edit=0).get('text') == 'RetryFixture'
