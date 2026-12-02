@@ -57,6 +57,20 @@ jobs:
       - run: ./android/gradlew -p android :app:assembleDebug :app:assembleRelease
         env:
           PRIVATEAI_BUILD_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+      - name: Exercise release signing with a disposable Android key
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          key=$(mktemp -d "$RUNNER_TEMP/android-signing-XXXXXX")
+          trap 'rm -f "$key/test.p12"; rmdir "$key"' EXIT
+          export PRIVATEAI_STORE_PASS=$(openssl rand -hex 24)
+          export PRIVATEAI_KEY_PASS="$PRIVATEAI_STORE_PASS" PRIVATEAI_ALIAS=fixture
+          keytool -genkeypair -alias fixture -keyalg RSA -keysize 2048 -validity 2 -dname CN=PrivateAI-Fixture \
+            -keystore "$key/test.p12" -storepass:env PRIVATEAI_STORE_PASS -keypass:env PRIVATEAI_KEY_PASS
+          export PRIVATEAI_KEYSTORE=$(base64 -w0 "$key/test.p12")
+          bash build-scripts/sign-android.sh
+          (cd signed && sha256sum -c SHA256SUMS)
       - run: |
           mkdir artifacts
           cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/PrivateAI-Android-debug.apk

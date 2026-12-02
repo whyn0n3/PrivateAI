@@ -1,4 +1,9 @@
 services:
+  api:
+    # NVML/nvidia-smi telemetry only. CUDA compute remains in the engine service.
+    gpus: all
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: utility
   engine:
     image: ghcr.io/ggml-org/llama.cpp@sha256:748b8561f64c23e7314af553d51d072831822e4856c75abac3647e5988fdb366
     restart: unless-stopped

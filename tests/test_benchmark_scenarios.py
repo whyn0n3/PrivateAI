@@ -4,9 +4,11 @@ import socket
 import threading
 
 import httpx
+import json
 import uvicorn
 
 from benchmarks.scenarios import run
+from benchmarks import quality
 from server.app import app
 from server.inference import Inference
 from server.store import database, digest, initialize
@@ -46,3 +48,18 @@ def test_probes_over_tcp(tmp_path, monkeypatch):
             server.should_exit = True
             thread.join(10)
             assert not thread.is_alive()
+
+
+def test_quality_fixture_scores_and_cleans_up_without_running_code():
+    answers = iter(['120','west','{"n":42.0}', 'import os\ndef add(a,b): return a+b'])
+    deletes = []
+    def respond(req):
+        if req.url.path == '/ready': return httpx.Response(200,json={'inference':'mock'})
+        if req.method == 'DELETE':
+            deletes.append(req.url.path); return httpx.Response(200,json={})
+        assert json.loads(req.content)['temperature'] == 0
+        return httpx.Response(200,json={'chat_id':'fixture','choices':[{'message':{'content':next(answers)}}]})
+    with httpx.Client(base_url='http://fixture', transport=httpx.MockTransport(respond)) as client:
+        rows = list(quality.run(client, 'contract', 1))
+    assert [r['passed'] for r in rows] == [True,True,False,False] and len(deletes) == 4
+    assert quality.python_answer('```python\ndef add(a, b):\n    return b+a\n```')
