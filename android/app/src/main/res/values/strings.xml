@@ -1,4 +1,7 @@
 <resources>
+    <string name="workspace">Ваше пространство</string>
+    <string name="attachments">Вложения</string>
+    <string name="new_conversation">Новый диалог</string>
     <string name="connect">Подключите свой сервер</string>
     <string name="unknown">неизвестно</string>
     <string name="no_release">Выпуск не опубликован</string>
@@ -54,7 +57,7 @@
     <string name="attachment">Документ выбран</string>
     <string name="document">Документ</string>
     <string name="photo">Фото</string>
-    <string name="settings">Параметры генерации</string>
+    <string name="settings">Настройки</string>
     <string name="temperature">Температура: %1$.2f</string>
     <string name="token_limit">Лимит токенов: %1$d</string>
     <string name="check_update">Проверить обновление</string>

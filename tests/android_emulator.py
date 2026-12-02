@@ -34,14 +34,19 @@ def run(serial, vision=False, update_apk=None, screenshot=None, upgrade_apk=None
         end = time.monotonic() + 15
         while time.monotonic() < end:
             adb('shell','rm','-f','/data/local/tmp/privateai-ui.xml')
-            if b'dumped to:' not in adb('shell','uiautomator','dump','/data/local/tmp/privateai-ui.xml'):
+            try:
+                result = adb('shell','uiautomator','dump','/data/local/tmp/privateai-ui.xml')
+            except subprocess.CalledProcessError as error:
+                if error.returncode == 137: continue
+                raise
+            if b'dumped to:' not in result:
                 continue
             nodes = ET.fromstring(adb('shell','cat','/data/local/tmp/privateai-ui.xml')).iter('node')
             packages = ('com.google.android.documentsui','com.android.documentsui') if picker else ('ai.privateai.mobile',)
             matches = [n for n in nodes if n.get('package') in packages and (n.get('class') == 'android.widget.EditText' if edit is not None
-                                            else text in n.get('text', '') or (picker and text in n.get('content-desc','')))]
+                                            else text in n.get('text', '') or text in n.get('content-desc',''))]
             if text:
-                matches.sort(key=lambda n: n.get('text') != text)
+                matches.sort(key=lambda n: text not in (n.get('text'), n.get('content-desc')))
             index = edit or 0
             if len(matches) > index:
                 return matches[index]
@@ -89,6 +94,7 @@ def run(serial, vision=False, update_apk=None, screenshot=None, upgrade_apk=None
         filename = f'PrivateAI-{uuid4().hex[:8]}.png'
         image_path = '/sdcard/Download/' + filename
         try:
+            adb('shell','input','keyevent','KEYCODE_WAKEUP'); adb('shell','wm','dismiss-keyguard')
             locales = adb('shell','cmd','locale','get-app-locales','ai.privateai.mobile').decode()
             original_locale = re.search(r'\[([^\]]*)\]', locales).group(1)
             adb('shell','cmd','locale','set-app-locales','ai.privateai.mobile','--locales','en')
@@ -98,7 +104,7 @@ def run(serial, vision=False, update_apk=None, screenshot=None, upgrade_apk=None
             adb('shell','input','keyevent','KEYCODE_WAKEUP'); adb('shell','wm','dismiss-keyguard')
             adb('shell','am','start','-W','-n','ai.privateai.mobile/.ChatActivity')
             fill(0,base); fill(1,'demo'); fill(2,secret); tap(find('Войти'))
-            find('Подключено'); tap(find('Модель')); find('privateai-mock'); find('Температура')
+            find('Подключено'); tap(find('Настройки')); find('privateai-mock'); find('Температура')
             tap(find('Анимации:')); find('Анимации:'); tap(find('Готово'))
             tap(find('Новый'))
             find('Пока нет сообщений')
@@ -109,9 +115,10 @@ def run(serial, vision=False, update_apk=None, screenshot=None, upgrade_apk=None
             # Restoring a failed draft must not send another request on reconnect.
             with database() as db:
                 assert not db.execute('SELECT 1 FROM chats').fetchone()
+            tap(find('Новый'))
             if update_apk:
                 def download():
-                    tap(find('Модель')); tap(find('Проверить обновление')); find('AVD fixture'); tap(find('Загрузить APK'))
+                    tap(find('Настройки')); tap(find('Проверить обновление')); find('AVD fixture'); tap(find('Загрузить APK'))
                 download()
                 # A failed download leaves the release dialog open for retry.
                 tap(find('Закрыть')); find('SHA-256 не совпал')
@@ -134,7 +141,7 @@ def run(serial, vision=False, update_apk=None, screenshot=None, upgrade_apk=None
                 Image.new('RGB',(120,80),'teal').save(local)
                 adb('push',str(local),image_path)
                 adb('shell','am','broadcast','-a','android.intent.action.MEDIA_SCANNER_SCAN_FILE','-d','file://'+image_path)
-                fill(0,'Describe'); tap(find('Фото')); tap(find('Show roots',picker=True)); tap(find('Downloads',picker=True))
+                fill(0,'Describe'); tap(find('Вложения')); tap(find('Фото')); tap(find('Show roots',picker=True)); tap(find('Downloads',picker=True))
                 tap(find(filename,picker=True)); find('Изображение выбрано локально')
                 tap(find('Отправить')); find('Передать снимок на анализ?'); find(base); tap(find('Анализировать'))
                 find('120×80'); tap(find('Готово'))
@@ -154,12 +161,13 @@ def run(serial, vision=False, update_apk=None, screenshot=None, upgrade_apk=None
             tap(find('Удалить диалог')); tap(find('Отмена')); assert len(client_history(base,token)) == 1
             tap(find('Изменить')); tap(find('Удалить диалог')); tap(find('Удалить')); find('Диалог удалён')
             assert not client_history(base,token)
+            adb('shell','input','keyevent','KEYCODE_BACK')
             if upgrade_apk:
                 tap(find('Новый')); fill(0,'Variation'); tap(find('Отправить')); find('Ответ сохранён')
                 tap(find('Другой ответ')); tap(find('Отмена')); assert len(client_history(base,token)) == 1
                 tap(find('Другой ответ')); tap(find('Отправить')); find('Ответ сохранён')
                 assert len(client_history(base,token)) == 2
-            tap(find('Выйти')); find('Вы вышли')
+            tap(find('Настройки')); tap(find('Выйти')); find('Вы вышли')
             print('Android: login, SSE, second device, Keystore restore, history and logout passed')
         finally:
             try:
