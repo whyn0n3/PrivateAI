@@ -13,6 +13,7 @@ from rich.console import Console
 from rich.syntax import Syntax
 
 from shared.project import Finish, InspectWorkspace, ProjectTurn, RunTests, Source, WriteFile, action_parser
+from .checkpoint import fingerprints
 
 IMAGE = 'python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016'
 
@@ -152,7 +153,11 @@ def location_for_listing(root: Path, name: str) -> Path:
 
 
 def project(client, root: Path, names: list[str], goal: str, *, approve, console: Console, read_only=False,
-            cancelled=lambda: False):
+            cancelled=lambda: False, trusted=(), saved=None, save=None):
+    if set(trusted) - {'inspect_workspace','run_tests'}:
+        raise ValueError('Недопустимый доверенный инструмент')
+    if '..' in root.parts:
+        raise ValueError('Укажите рабочую область без родительских переходов')
     root = root.absolute()
     if root == Path(root.anchor) or root == Path.home() or not root.is_dir():
         raise ValueError('Выберите конкретный каталог проекта')
@@ -168,14 +173,26 @@ def project(client, root: Path, names: list[str], goal: str, *, approve, console
                                         for p, raw in zip(paths, originals)], results=[])
     if sum(len(f.content) for f in turn.files) > 24000:
         raise ValueError('Суммарный лимит — 24000 символов')
+    state = {'workspace': str(root), 'names': names, 'goal': goal, 'server': str(client.base_url),
+             'hashes': fingerprints(originals), 'results': [], 'done': False}
+    if saved is not None:
+        if saved['done']: raise ValueError('Задача уже завершена')
+        if any(state[k] != saved[k] for k in ('workspace','names','goal','server','hashes')):
+            raise ValueError('Файлы или параметры изменились. Проверьте diff и начните новую задачу')
+        state = saved.copy(); turn.results = list(state['results'])
+        console.print(f'Возобновление: завершено шагов {len(turn.results)}', markup=False)
+        for result in turn.results: console.print(printable(result), markup=False)
     console.print(f'Проект: {root}\nСервер: {client.base_url}', markup=False)
     for f in turn.files:
         console.print(printable(f'{f.name}:\n{f.content}'), markup=False, highlight=False)
     if not approve('Передать выбранные тексты и задачу серверу?'):
         return
+    if trusted and not approve(f'Доверять только {", ".join(trusted)} на снимках этих файлов до выхода?'):
+        return
+    if save: save(state)
     seen = set()
     started = time.monotonic()
-    for number in range(1, 13):
+    for number in range(len(turn.results)+1, 13):
         if cancelled(): return
         action = action_parser.validate_python(client.post('/api/agent/project', json=turn.model_dump()).raise_for_status().json())
         if cancelled(): return
@@ -186,16 +203,17 @@ def project(client, root: Path, names: list[str], goal: str, *, approve, console
         console.rule(f'{number}/12 · {action.tool} · {time.monotonic()-started:.1f} s')
         if isinstance(action, Finish):
             console.print(printable(action.report), markup=False)
+            if save: save({**state, 'done': True})
             return
         if isinstance(action, RunTests):
-            if not approve('Запустить unittest в изолированном Docker на копии выбранных файлов?'):
+            if 'run_tests' not in trusted and not approve('Запустить unittest в изолированном Docker на копии выбранных файлов?'):
                 return
             observation = test_snapshot(turn.files)
             console.print(observation, markup=False)
             if not approve('Передать показанный результат тестов серверу?'):
                 return
         elif isinstance(action, InspectWorkspace):
-            if not approve(f'Выполнить фиксированный листинг {action.shell} имён выбранных файлов?'):
+            if 'inspect_workspace' not in trusted and not approve(f'Выполнить фиксированный листинг {action.shell} имён выбранных файлов?'):
                 return
             observation = inspect_workspace(turn.files, action.shell)
             console.print(observation, markup=False)
@@ -220,4 +238,6 @@ def project(client, root: Path, names: list[str], goal: str, *, approve, console
             originals[i] = action.content.encode('utf8')
             observation = 'staged: ' + source.name
         turn.results.append(observation)
+        state.update(hashes=fingerprints(originals), results=list(turn.results))
+        if save: save(state)
     raise ValueError('Исчерпан лимит 12 шагов')

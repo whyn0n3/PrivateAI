@@ -74,6 +74,13 @@ def main():
     code.add_argument('files', nargs='+')
     code.add_argument('--workspace', required=True, type=Path)
     code.add_argument('--read-only', action='store_true')
+    code.add_argument('--save-task', action='store_true')
+    resume = commands.add_parser('resume', help='Возобновить локальную проектную задачу')
+    resume.add_argument('task_id', type=public_id)
+    resume.add_argument('--read-only', action='store_true')
+    resume.add_argument('--tui', action='store_true')
+    for cmd in (code, resume):
+        cmd.add_argument('--trust', choices=['run_tests','inspect_workspace'], action='append', default=[])
     code.add_argument('--tui', action='store_true', help='Полноэкранный просмотр шагов, diff и подтверждений')
     commands.add_parser('tui').add_argument('--motion', choices=['full', 'reduced', 'disabled'], default='full')
     ask.add_argument('prompt')
@@ -116,15 +123,24 @@ def main():
             if not token:
                 raise ValueError('Сначала выполните login')
             client.headers['Authorization'] = 'Bearer ' + token
-            if args.command == 'code':
-                if args.tui:
-                    from cli.project_tui import ProjectWorkspace
-                    ProjectWorkspace(client, args.workspace, args.files, args.goal, args.read_only).run()
-                    return
+            if args.command in ('code', 'resume'):
+                from contextlib import nullcontext
+                from cli.checkpoint import checkpoint
                 from cli.project import project
                 from rich.console import Console
-                project(client, args.workspace, args.files, args.goal, console=Console(), read_only=args.read_only,
-                        approve=lambda question: input(question + ' [да/нет] ').strip().casefold() == 'да')
+                store = (checkpoint(args.task_id) if args.command == 'resume' else
+                         checkpoint() if args.save_task else nullcontext((None,None,None)))
+                with store as (task_id, saved, save):
+                    if task_id: print('ID задачи:', task_id)
+                    if saved:
+                        args.workspace, args.files, args.goal = Path(saved['workspace']), saved['names'], saved['goal']
+                    options = dict(read_only=args.read_only, trusted=args.trust, saved=saved, save=save)
+                    if args.tui:
+                        from cli.project_tui import ProjectWorkspace
+                        ProjectWorkspace(client, args.workspace, args.files, args.goal, **options).run()
+                    else:
+                        project(client, args.workspace, args.files, args.goal, console=Console(), **options,
+                                approve=lambda question: input(question + ' [да/нет] ').strip().casefold() == 'да')
             elif args.command == 'agent':
                 from cli.agent import analyze, snapshot
                 documents = snapshot(args.files)

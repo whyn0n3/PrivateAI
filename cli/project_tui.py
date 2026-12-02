@@ -23,10 +23,11 @@ class ProjectWorkspace(App):
     '''
     BINDINGS = [('escape', 'stop', 'Остановить'), ('ctrl+q', 'quit', 'Закрыть')]
 
-    def __init__(self, client: httpx.Client, root: Path, names: list[str], goal: str, read_only=False):
+    def __init__(self, client: httpx.Client, root: Path, names: list[str], goal: str, read_only=False, **options):
         super().__init__()
         self.client, self.root_path, self.names, self.goal = client, root, names, goal
         self.read_only = read_only
+        self.options = options
         self.stopped = threading.Event()
         self.decision = threading.Event()
         self.allowed = False
@@ -84,7 +85,7 @@ class ProjectWorkspace(App):
     def on_mount(self):
         try:
             project(self.client, self.root_path, self.names, self.goal, approve=self.approve,
-                    console=self, read_only=self.read_only, cancelled=self.stopped.is_set)
+                    console=self, read_only=self.read_only, cancelled=self.stopped.is_set, **self.options)
             result = 'Остановлено' if self.stopped.is_set() else 'Задача завершена'
         except (ValueError, OSError, httpx.HTTPError) as exc:
             result = 'Ошибка: ' + printable(str(exc))
