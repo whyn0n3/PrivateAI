@@ -89,6 +89,11 @@ def run(serial, vision=False, update_apk=None, screenshot=None):
         filename = f'PrivateAI-{uuid4().hex[:8]}.png'
         image_path = '/sdcard/Download/' + filename
         try:
+            locales = adb('shell','cmd','locale','get-app-locales','ai.privateai.mobile').decode()
+            original_locale = re.search(r'\[([^\]]*)\]', locales).group(1)
+            adb('shell','cmd','locale','set-app-locales','ai.privateai.mobile','--locales','en')
+            adb('shell','am','start','-W','-n','ai.privateai.mobile/.ChatActivity'); find('Sign in'); find('Server address')
+            adb('shell','cmd','locale','set-app-locales','ai.privateai.mobile','--locales','ru')
             adb('reverse',f'tcp:{port}',f'tcp:{port}')
             adb('shell','input','keyevent','KEYCODE_WAKEUP'); adb('shell','wm','dismiss-keyguard')
             adb('shell','am','start','-W','-n','ai.privateai.mobile/.ChatActivity')
@@ -150,6 +155,9 @@ def run(serial, vision=False, update_apk=None, screenshot=None):
             print('Android: login, SSE, second device, Keystore restore, history and logout passed')
         finally:
             try:
+                if 'original_locale' in locals():
+                    args = ['--locales', original_locale] if original_locale else []
+                    adb('shell','cmd','locale','set-app-locales','ai.privateai.mobile',*args)
                 if vision: subprocess.run(['adb','-s',serial,'shell','rm','-f',image_path],timeout=10)
                 subprocess.run(['adb','-s',serial,'reverse','--remove',f'tcp:{port}'],timeout=10)
             finally: proc.terminate(); proc.wait(10)

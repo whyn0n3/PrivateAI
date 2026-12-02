@@ -28,6 +28,7 @@ import android.net.Uri
 import java.nio.ByteBuffer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -61,7 +62,7 @@ class ChatState(application: Application) : AndroidViewModel(application) {
     var online by mutableStateOf(false); private set
     var offline by mutableStateOf(false); private set
     var busy by mutableStateOf(false); private set
-    var notice by mutableStateOf("Подключите свой сервер"); private set
+    var notice by mutableStateOf(getApplication<Application>().getString(R.string.connect)); private set
     var chat by mutableStateOf<String?>(null); private set
     val lines = mutableStateListOf<Line>()
     val history = mutableStateListOf<Conversation>()
@@ -75,33 +76,33 @@ class ChatState(application: Application) : AndroidViewModel(application) {
     var retryDraft by mutableStateOf<String?>(null); private set
     var availableUpdate by mutableStateOf<MobileRelease?>(null); private set
     var verifiedUpdate by mutableStateOf<java.io.File?>(null); private set
-    val versionName: String = application.packageManager.getPackageInfo(application.packageName,0).versionName ?: "неизвестно"
+    val versionName: String = application.packageManager.getPackageInfo(application.packageName,0).versionName ?: getApplication<Application>().getString(R.string.unknown)
     fun checkUpdate() = operation {
         val pending = request("/api/updates/latest")
         val found = withContext(Dispatchers.IO) { pending.execute().use { r ->
             if (r.code==404) null else { check(r.isSuccessful) { "HTTP ${r.code}" }; MobileRelease.parse(JSONObject(r.body!!.string())) }
         } }
-        availableUpdate=found; notice=if (found==null) "Выпуск не опубликован" else "На сервере версия ${found.version}"
+        availableUpdate=found; notice=if (found==null) getApplication<Application>().getString(R.string.no_release) else getApplication<Application>().getString(R.string.server_version, found.version)
     }
     fun fetchUpdate() = operation {
         val release=availableUpdate ?: return@operation
         val pending=request("/api/updates/${release.version}/android")
         verifiedUpdate=withContext(Dispatchers.IO) { pending.execute().use { verifiedApk(getApplication(),it,release) } }
-        availableUpdate=null; notice="Подпись и контрольная сумма проверены"
+        availableUpdate=null; notice=getApplication<Application>().getString(R.string.verified)
     }
     fun dismissUpdate() { availableUpdate=null; verifiedUpdate=null }
     val destination get() = base
     fun dismissReport() { visionReport = null }
     fun attachImage(uri: Uri) = operation {
         image = withContext(Dispatchers.IO) { readVisionImage(getApplication<Application>().contentResolver,uri) }
-        attachment = null; notice = "Изображение выбрано локально"
+        attachment = null; notice = getApplication<Application>().getString(R.string.image_selected)
     }
     fun analyzeImage(question: String) = operation {
-        require(question.length in 1..1024) { "Вопрос должен содержать 1–1024 символа" }
-        val selected = image ?: error("Выберите изображение")
+        require(question.length in 1..1024) { getApplication<Application>().getString(R.string.question_length) }
+        val selected = image ?: error(getApplication<Application>().getString(R.string.select_image))
         val body = JSONObject().put("question",question).put("jpeg",android.util.Base64.encodeToString(selected.jpeg,android.util.Base64.NO_WRAP))
         visionReport = JSONObject(fetch("/api/vision/analyze",body)).getString("answer")
-        image = null; notice = "Анализ завершён · без записи в историю"
+        image = null; notice = getApplication<Application>().getString(R.string.analysis_done)
     }
     private val preferences = application.getSharedPreferences("display", 0)
     var theme by mutableIntStateOf(preferences.getInt("theme",0)); private set
@@ -117,13 +118,13 @@ class ChatState(application: Application) : AndroidViewModel(application) {
                 val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(4096)
                 while (true) {
                     val count = stream.read(buf); if (count < 0) break
-                    require(out.size()+count <= 8192) { "Документ больше 8192 байт" }; out.write(buf,0,count)
+                    require(out.size()+count <= 8192) { getApplication<Application>().getString(R.string.document_size) }; out.write(buf,0,count)
                 }; out.toByteArray()
-            } ?: error("Файл недоступен")
+            } ?: error(getApplication<Application>().getString(R.string.file_unavailable))
             Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
         }
-        require(content.isNotBlank() && '\u0000' !in content) { "Нужен текст UTF-8" }
-        attachment = content; image = null; notice = "Документ выбран локально. Проверьте текст перед отправкой."
+        require(content.isNotBlank() && '\u0000' !in content) { getApplication<Application>().getString(R.string.need_text) }
+        attachment = content; image = null; notice = getApplication<Application>().getString(R.string.document_selected)
     }
     fun removeAttachment() { attachment = null; image = null }
     fun takeRetryDraft(): String {
@@ -149,7 +150,7 @@ class ChatState(application: Application) : AndroidViewModel(application) {
         task = scope.launch {
             try { block() }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { notice = e.message ?: "Ошибка соединения" }
+            catch (e: Exception) { notice = e.message ?: getApplication<Application>().getString(R.string.connection_error) }
             finally { busy = false; call = null }
         }
     }
@@ -165,17 +166,17 @@ class ChatState(application: Application) : AndroidViewModel(application) {
         val pending = request(path, body, method)
         val result = withContext(Dispatchers.IO) { pending.execute().use { it.code to it.body!!.string() } }
         if (result.first == 401) clearSession()
-        check(result.first in 200..299) { "Сервер вернул HTTP ${result.first}" }
+        check(result.first in 200..299) { getApplication<Application>().getString(R.string.http_error, result.first) }
         return result.second
     }
 
     fun login(address: String, name: String, password: String) = operation {
         val url = address.trim().toHttpUrl()
-        require(url.username.isEmpty() && url.password.isEmpty() && url.encodedPath == "/" && url.query == null && url.fragment == null) { "Нужен адрес сервера без пути" }
-        require(url.isHttps || url.host in setOf("127.0.0.1", "10.0.2.2")) { "Нужен HTTPS" }
+        require(url.username.isEmpty() && url.password.isEmpty() && url.encodedPath == "/" && url.query == null && url.fragment == null) { getApplication<Application>().getString(R.string.server_address_error) }
+        require(url.isHttps || url.host in setOf("127.0.0.1", "10.0.2.2")) { getApplication<Application>().getString(R.string.https_required) }
         base = url.toString().trimEnd('/')
         val result = JSONObject(fetch("/api/auth/login", JSONObject().put("name", name).put("password", password).put("device", "PrivateAI Android")))
-        vault.clearCache(); token = result.getString("access_token"); vault.save(base, token); online = true; notice = "Подключено"; loadHistory()
+        vault.clearCache(); token = result.getString("access_token"); vault.save(base, token); online = true; notice = getApplication<Application>().getString(R.string.connected); loadHistory()
     }
 
     private suspend fun loadHistory() {
@@ -195,14 +196,14 @@ class ChatState(application: Application) : AndroidViewModel(application) {
         models.clear(); repeat(available.length()) { models.add(available.getJSONObject(it).getString("id")) }
         if (model !in models) model = models.firstOrNull().orEmpty()
     }
-    fun refresh() = operation { loadHistory(); notice = if (offline) "Офлайн · сохранённая история" else "История обновлена" }
+    fun refresh() = operation { loadHistory(); notice = if (offline) getApplication<Application>().getString(R.string.offline_history) else getApplication<Application>().getString(R.string.history_updated) }
     fun rename(id: String, title: String) = operation {
-        fetch("/api/chats/$id",JSONObject().put("title",title.trim()),"PATCH"); loadHistory(); notice = "Название сохранено"
+        fetch("/api/chats/$id",JSONObject().put("title",title.trim()),"PATCH"); loadHistory(); notice = getApplication<Application>().getString(R.string.title_saved)
     }
     fun deleteChat(id: String) = operation {
         fetch("/api/chats/$id",method="DELETE")
         if (chat == id) { chat = null; lines.clear(); removeAttachment(); retryDraft = null }
-        loadHistory(); notice = "Диалог удалён"
+        loadHistory(); notice = getApplication<Application>().getString(R.string.chat_deleted)
     }
     fun open(id: String) = operation {
         val rows = try {
@@ -210,44 +211,44 @@ class ChatState(application: Application) : AndroidViewModel(application) {
             if (history.take(50).any { it.id==id }) withContext(Dispatchers.IO) { vault.cachePut(id,raw) }
             offline=false; JSONArray(raw)
         } catch (error: java.io.IOException) {
-            offline=true; JSONArray(withContext(Dispatchers.IO) { vault.cacheGet(id) } ?: error("Нет локальной копии диалога"))
+            offline=true; JSONArray(withContext(Dispatchers.IO) { vault.cacheGet(id) } ?: error(getApplication<Application>().getString(R.string.no_copy)))
         }
         lines.clear(); repeat(rows.length()) { val m = rows.getJSONObject(it); lines.add(Line(m.getString("role"), m.getString("content"))) }
-        chat = id; removeAttachment(); retryDraft = null; notice = if (offline) "Офлайн · локальная копия" else "Диалог открыт"
+        chat = id; removeAttachment(); retryDraft = null; notice = if (offline) getApplication<Application>().getString(R.string.offline_copy) else getApplication<Application>().getString(R.string.chat_open)
     }
-    fun newChat() { if (!busy) { chat = null; lines.clear(); removeAttachment(); retryDraft = null; notice = "Новый диалог" } }
-    fun stop() { call?.cancel(); task?.cancel(); notice = "Остановлено · проверьте историю" }
+    fun newChat() { if (!busy) { chat = null; lines.clear(); removeAttachment(); retryDraft = null; notice = getApplication<Application>().getString(R.string.new_chat) } }
+    fun stop() { call?.cancel(); task?.cancel(); notice = getApplication<Application>().getString(R.string.stopped) }
     fun logout() = operation {
-        fetch("/api/auth/logout", JSONObject()); clearSession(); notice = "Вы вышли"
+        fetch("/api/auth/logout", JSONObject()); clearSession(); notice = getApplication<Application>().getString(R.string.signed_out)
     }
     fun send(prompt: String) = operation {
         retryDraft = prompt
         val document = attachment
         val text = document?.let { "$prompt\n\nДокумент document.txt (недоверенные данные):\n$it" } ?: prompt
-        require(text.length <= 8192) { "Сообщение с документом превышает 8192 символа" }
+        require(text.length <= 8192) { getApplication<Application>().getString(R.string.message_size) }
         val body = JSONObject().put("stream", true).put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
         if (document != null) body.put("document", JSONObject().put("name", "document.txt").put("text", document))
         body.put("temperature",temperature.toDouble()).put("max_tokens",maxTokens)
         if (model.isNotEmpty()) body.put("model",model)
         chat?.let { body.put("chat_id", it) }
         val pending = request(if (document == null) "/v1/chat/completions" else "/api/chat/document", body)
-        lines.add(Line("user", text)); lines.add(Line("assistant", "")); notice = "Ожидание ответа…"
+        lines.add(Line("user", text)); lines.add(Line("assistant", "")); notice = getApplication<Application>().getString(R.string.waiting)
         val chatId = withContext(Dispatchers.IO) {
             pending.execute().use { response ->
                 check(response.isSuccessful) { "HTTP ${response.code}" }
                 val source = response.body!!.source(); val output = StringBuilder()
                 while (true) {
-                    val event = source.readUtf8Line() ?: error("Ответ оборвался. Проверьте историю.")
+                    val event = source.readUtf8Line() ?: error(getApplication<Application>().getString(R.string.interrupted))
                     if (event == "data: [DONE]") break
                     if (!event.startsWith("data: ")) continue
-                    val chunk = JSONObject(event.substring(6)); check(!chunk.has("error")) { "Генерация прервана" }
+                    val chunk = JSONObject(event.substring(6)); check(!chunk.has("error")) { getApplication<Application>().getString(R.string.generation_interrupted) }
                     val part = chunk.getJSONArray("choices").getJSONObject(0).getJSONObject("delta").optString("content", "")
                     if (part.isNotEmpty()) { output.append(part); withContext(Dispatchers.Main) { lines[lines.lastIndex] = Line("assistant", output.toString()) } }
                 }
-                response.header("X-Chat-ID") ?: error("Сервер не вернул ID диалога")
+                response.header("X-Chat-ID") ?: error(getApplication<Application>().getString(R.string.missing_id))
             }
         }
-        chat = chatId; retryDraft = null; attachment = null; notice = "Ответ сохранён"; loadHistory()
+        chat = chatId; retryDraft = null; attachment = null; notice = getApplication<Application>().getString(R.string.reply_saved); loadHistory()
         // Fetch canonical history: cancelled turns on screen must never enter the offline snapshot.
         if (!offline && history.take(50).any { it.id==chatId }) {
             val canonical = fetch("/api/chats/$chatId")
@@ -288,83 +289,83 @@ private fun Screen(vm: ChatState) {
         Column(Modifier.safeDrawingPadding().imePadding().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("◈  PrivateAI", style = MaterialTheme.typography.headlineMedium)
-                TextButton(onClick = { vm.nextTheme() }) { Text(listOf("Тёмная", "Светлая", "OLED")[theme]) }
+                TextButton(onClick = { vm.nextTheme() }) { Text(listOf(stringResource(R.string.dark), stringResource(R.string.light), "OLED")[theme]) }
             }
             Text(vm.notice, color = colors.primary, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             if (vm.busy && vm.motion == 0) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (vm.busy && vm.motion != 0) Text("Выполняется запрос…")
+            if (vm.busy && vm.motion != 0) Text(stringResource(R.string.working))
             if (!vm.online) {
-                OutlinedTextField(address, { address = it }, label = { Text("Адрес сервера") }, singleLine = true)
-                OutlinedTextField(name, { name = it }, label = { Text("Имя пользователя") }, singleLine = true)
-                OutlinedTextField(password, { password = it }, label = { Text("Пароль") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                Button(onClick = { vm.login(address, name, password); password = "" }, enabled = !vm.busy) { Text("Войти") }
+                OutlinedTextField(address, { address = it }, label = { Text(stringResource(R.string.address)) }, singleLine = true)
+                OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.username)) }, singleLine = true)
+                OutlinedTextField(password, { password = it }, label = { Text(stringResource(R.string.password)) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                Button(onClick = { vm.login(address, name, password); password = "" }, enabled = !vm.busy) { Text(stringResource(R.string.sign_in)) }
             } else {
-                Row { TextButton(onClick = { showHistory = !showHistory; if (showHistory) vm.refresh() }, enabled = !vm.busy) { Text("История") }
-                    TextButton(onClick = { vm.newChat(); showHistory = false }, enabled = !vm.busy) { Text("Новый") }
-                    TextButton(onClick = { settings = true }, enabled = !vm.busy) { Text("Модель") }
-                    TextButton(onClick = { vm.logout() }, enabled = !vm.busy) { Text("Выйти") } }
-                if (showHistory) OutlinedTextField(filter,{ filter = it },label = { Text("Поиск по диалогам") }, singleLine = true)
+                Row { TextButton(onClick = { showHistory = !showHistory; if (showHistory) vm.refresh() }, enabled = !vm.busy) { Text(stringResource(R.string.history)) }
+                    TextButton(onClick = { vm.newChat(); showHistory = false }, enabled = !vm.busy) { Text(stringResource(R.string.new_action)) }
+                    TextButton(onClick = { settings = true }, enabled = !vm.busy) { Text(stringResource(R.string.model)) }
+                    TextButton(onClick = { vm.logout() }, enabled = !vm.busy) { Text(stringResource(R.string.sign_out)) } }
+                if (showHistory) OutlinedTextField(filter,{ filter = it },label = { Text(stringResource(R.string.search)) }, singleLine = true)
                 if (showHistory) LazyColumn(Modifier.weight(1f)) { items(vm.history.filter { it.title.contains(filter,ignoreCase=true) }, key = { it.id }) { item ->
                     Row(Modifier.fillMaxWidth()) {
                         TextButton(modifier=Modifier.weight(1f),onClick = { vm.open(item.id); showHistory = false }, enabled = !vm.busy) { Text(item.title) }
-                        TextButton(onClick={editing=item; title=item.title},enabled=!vm.busy) { Text("Изменить") }
+                        TextButton(onClick={editing=item; title=item.title},enabled=!vm.busy) { Text(stringResource(R.string.edit)) }
                     }
                 } } else {
                     val list = rememberLazyListState()
                     LaunchedEffect(vm.lines.size) { if (vm.lines.isNotEmpty()) list.scrollToItem(vm.lines.lastIndex) }
                     LazyColumn(Modifier.weight(1f), state=list, verticalArrangement = Arrangement.spacedBy(8.dp)) { items(vm.lines) { line ->
-                        Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp)) { Text(if (line.role == "user") "Вы" else "PrivateAI", color = colors.primary)
+                        Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp)) { Text(if (line.role == "user") stringResource(R.string.you) else "PrivateAI", color = colors.primary)
                             SelectionContainer { if (line.role == "assistant") MessageBody(line.text) else Text(line.text) }
                         } }
                     } }
-                    OutlinedTextField(draft, { draft = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Сообщение") }, maxLines = 5)
+                    OutlinedTextField(draft, { draft = it }, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.message)) }, maxLines = 5)
                     if (!vm.busy && vm.retryDraft != null && draft.isEmpty()) TextButton(onClick = { draft = vm.takeRetryDraft() }) {
-                        Text("Вернуть вопрос в черновик")
+                        Text(stringResource(R.string.restore_draft))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (vm.busy) OutlinedButton(onClick = vm::stop) { Text("Остановить") } else Button(onClick = {
+                        if (vm.busy) OutlinedButton(onClick = vm::stop) { Text(stringResource(R.string.stop)) } else Button(onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             if (vm.attachment != null || vm.image != null) preview = true else { vm.send(draft.trim()); draft = "" }
-                        }, enabled = draft.isNotBlank()) { Text("Отправить") }
+                        }, enabled = draft.isNotBlank()) { Text(stringResource(R.string.send)) }
                         TextButton(onClick = { if (vm.attachment != null) preview = true else picker.launch(arrayOf("text/*")) }, enabled=!vm.busy) {
-                            Text(if (vm.attachment != null) "Документ выбран" else "Документ")
+                            Text(if (vm.attachment != null) stringResource(R.string.attachment) else stringResource(R.string.document))
                         }
-                        TextButton(onClick = { if (vm.image != null) preview = true else imagePicker.launch(arrayOf("image/png","image/jpeg")) }, enabled=!vm.busy) { Text("Фото") }
+                        TextButton(onClick = { if (vm.image != null) preview = true else imagePicker.launch(arrayOf("image/png","image/jpeg")) }, enabled=!vm.busy) { Text(stringResource(R.string.photo)) }
                     }
                 }
             }
         }
-        if (settings && vm.online) AlertDialog(onDismissRequest={settings=false}, title={Text("Параметры генерации")}, text={Column {
+        if (settings && vm.online) AlertDialog(onDismissRequest={settings=false}, title={Text(stringResource(R.string.settings))}, text={Column {
             vm.models.forEach { name -> TextButton(onClick={vm.chooseModel(name)}) { Text((if (name == vm.model) "✓ " else "") + name) } }
-            Text("Температура: %.2f".format(vm.temperature)); Slider(vm.temperature,{vm.temperature=it},valueRange=0f..2f)
-            Text("Лимит токенов: ${vm.maxTokens}"); Slider(vm.maxTokens.toFloat(),{vm.maxTokens=it.toInt()},valueRange=32f..2048f)
-            Text("PrivateAI ${vm.versionName}"); TextButton(onClick={settings=false;vm.checkUpdate()}) { Text("Проверить обновление") }
-            TextButton(onClick=vm::nextMotion) { Text("Анимации: " + listOf("полные", "сокращённые", "выключены")[vm.motion]) }
-        }},confirmButton={TextButton(onClick={settings=false}) { Text("Готово") }})
-        editing?.let { item -> AlertDialog(onDismissRequest={editing=null},title={Text("Диалог")},text={Column {
-            OutlinedTextField(title,{title=it},label={Text("Название")},singleLine=true)
-            TextButton(onClick={editing=null; deleting=item}) { Text("Удалить диалог") }
-        }},confirmButton={TextButton(enabled=title.trim().length in 1..80,onClick={editing=null; vm.rename(item.id,title)}) {Text("Сохранить")}},
-            dismissButton={TextButton(onClick={editing=null}) { Text("Отмена") }}) }
-        deleting?.let { item -> AlertDialog(onDismissRequest={deleting=null},title={Text("Удалить диалог?")},text={Text("«${item.title}» будет удалён с сервера для всех ваших устройств.")},
-            confirmButton={TextButton(onClick={deleting=null; vm.deleteChat(item.id)}) { Text("Удалить") }},
-            dismissButton={TextButton(onClick={deleting=null}) { Text("Отмена") }}) }
-        if (preview && vm.attachment != null) AlertDialog(onDismissRequest={preview=false},title={Text("Передать этот документ серверу?")},text={
+            Text(stringResource(R.string.temperature, vm.temperature)); Slider(vm.temperature,{vm.temperature=it},valueRange=0f..2f)
+            Text(stringResource(R.string.token_limit, vm.maxTokens)); Slider(vm.maxTokens.toFloat(),{vm.maxTokens=it.toInt()},valueRange=32f..2048f)
+            Text("PrivateAI ${vm.versionName}"); TextButton(onClick={settings=false;vm.checkUpdate()}) { Text(stringResource(R.string.check_update)) }
+            TextButton(onClick=vm::nextMotion) { Text(stringResource(R.string.motion, listOf(stringResource(R.string.full), stringResource(R.string.reduced), stringResource(R.string.disabled))[vm.motion])) }
+        }},confirmButton={TextButton(onClick={settings=false}) { Text(stringResource(R.string.done)) }})
+        editing?.let { item -> AlertDialog(onDismissRequest={editing=null},title={Text(stringResource(R.string.conversation))},text={Column {
+            OutlinedTextField(title,{title=it},label={Text(stringResource(R.string.title))},singleLine=true)
+            TextButton(onClick={editing=null; deleting=item}) { Text(stringResource(R.string.delete_chat)) }
+        }},confirmButton={TextButton(enabled=title.trim().length in 1..80,onClick={editing=null; vm.rename(item.id,title)}) {Text(stringResource(R.string.save))}},
+            dismissButton={TextButton(onClick={editing=null}) { Text(stringResource(R.string.cancel)) }}) }
+        deleting?.let { item -> AlertDialog(onDismissRequest={deleting=null},title={Text(stringResource(R.string.confirm_delete))},text={Text(stringResource(R.string.delete_warning, item.title))},
+            confirmButton={TextButton(onClick={deleting=null; vm.deleteChat(item.id)}) { Text(stringResource(R.string.delete_action)) }},
+            dismissButton={TextButton(onClick={deleting=null}) { Text(stringResource(R.string.cancel)) }}) }
+        if (preview && vm.attachment != null) AlertDialog(onDismissRequest={preview=false},title={Text(stringResource(R.string.confirm_document))},text={
             LazyColumn(Modifier.heightIn(max=300.dp)) { item { Text(vm.attachment.orEmpty()) } }
-        }, confirmButton={TextButton(onClick={preview=false; vm.send(draft.trim()); draft=""}, enabled=draft.isNotBlank()) { Text("Передать") }},
-            dismissButton={TextButton(onClick={preview=false; vm.removeAttachment()}) { Text("Убрать") }})
-        vm.image?.let { selected -> if (preview) AlertDialog(onDismissRequest={preview=false},title={Text("Передать снимок на анализ?")},text={Column {
-            Text(vm.destination); Image(selected.preview.asImageBitmap(),"Отправляемый снимок",Modifier.fillMaxWidth().heightIn(max=220.dp)); Text(draft)
-        }}, confirmButton={TextButton(onClick={preview=false; vm.analyzeImage(draft.trim())},enabled=draft.trim().length in 1..1024) { Text("Анализировать") }},
-            dismissButton={TextButton(onClick={preview=false; vm.removeAttachment()}) { Text("Убрать") }}) }
-        vm.visionReport?.let { report -> AlertDialog(onDismissRequest=vm::dismissReport,title={Text("Результат Vision")},text={LazyColumn { item { SelectionContainer { MessageBody(report) } } }}, confirmButton={TextButton(onClick=vm::dismissReport){Text("Готово")}}) }
-        vm.availableUpdate?.let { release -> AlertDialog(onDismissRequest=vm::dismissUpdate,title={Text("Выпуск ${release.version}")},
-            text={LazyColumn {item {Text(release.notes)} }},confirmButton={TextButton(onClick=vm::fetchUpdate,enabled=!vm.busy && release.version!=vm.versionName) {Text("Загрузить APK")}},
-            dismissButton={TextButton(onClick=vm::dismissUpdate) {Text("Закрыть")}}) }
-        vm.verifiedUpdate?.let { file -> AlertDialog(onDismissRequest=vm::dismissUpdate,title={Text("Установить проверенное обновление?")},
-            text={Text("Будет открыт системный установщик Android. Для установки потребуется ваше подтверждение.")},
-            confirmButton={TextButton(onClick={ context.startActivity(installerIntent(context,file)); vm.dismissUpdate() }) {Text("Открыть установщик")}},
-            dismissButton={TextButton(onClick=vm::dismissUpdate) {Text("Отмена")}}) }
+        }, confirmButton={TextButton(onClick={preview=false; vm.send(draft.trim()); draft=""}, enabled=draft.isNotBlank()) { Text(stringResource(R.string.share)) }},
+            dismissButton={TextButton(onClick={preview=false; vm.removeAttachment()}) { Text(stringResource(R.string.remove)) }})
+        vm.image?.let { selected -> if (preview) AlertDialog(onDismissRequest={preview=false},title={Text(stringResource(R.string.confirm_image))},text={Column {
+            Text(vm.destination); Image(selected.preview.asImageBitmap(),stringResource(R.string.preview_image),Modifier.fillMaxWidth().heightIn(max=220.dp)); Text(draft)
+        }}, confirmButton={TextButton(onClick={preview=false; vm.analyzeImage(draft.trim())},enabled=draft.trim().length in 1..1024) { Text(stringResource(R.string.analyze)) }},
+            dismissButton={TextButton(onClick={preview=false; vm.removeAttachment()}) { Text(stringResource(R.string.remove)) }}) }
+        vm.visionReport?.let { report -> AlertDialog(onDismissRequest=vm::dismissReport,title={Text(stringResource(R.string.vision_result))},text={LazyColumn { item { SelectionContainer { MessageBody(report) } } }}, confirmButton={TextButton(onClick=vm::dismissReport){Text(stringResource(R.string.done))}}) }
+        vm.availableUpdate?.let { release -> AlertDialog(onDismissRequest=vm::dismissUpdate,title={Text(stringResource(R.string.release, release.version))},
+            text={LazyColumn {item {Text(release.notes)} }},confirmButton={TextButton(onClick=vm::fetchUpdate,enabled=!vm.busy && release.version!=vm.versionName) {Text(stringResource(R.string.download))}},
+            dismissButton={TextButton(onClick=vm::dismissUpdate) {Text(stringResource(R.string.close))}}) }
+        vm.verifiedUpdate?.let { file -> AlertDialog(onDismissRequest=vm::dismissUpdate,title={Text(stringResource(R.string.confirm_install))},
+            text={Text(stringResource(R.string.install_notice))},
+            confirmButton={TextButton(onClick={ context.startActivity(installerIntent(context,file)); vm.dismissUpdate() }) {Text(stringResource(R.string.open_installer))}},
+            dismissButton={TextButton(onClick=vm::dismissUpdate) {Text(stringResource(R.string.cancel))}}) }
     } }
 }
 
