@@ -8,10 +8,11 @@ from fastapi import HTTPException, Request
 class GenerationQueue:
     """FIFO admission. All changes run on the single API event loop."""
 
-    def __init__(self, capacity: int = 64, per_user: int = 3, account_limit=None):
+    def __init__(self, capacity: int = 64, per_user: int = 3, account_limit=None, authorize=None):
         self.capacity = capacity
         self.per_user = per_user
         self.account_limit = account_limit
+        self.authorize = authorize
         self.pending: dict[object, int] = {}
         self.active: int | None = None
         self.users: Counter[int] = Counter()
@@ -39,6 +40,8 @@ class GenerationQueue:
                     except TimeoutError:
                         pass
                 del self.pending[ticket]
+                if self.authorize:
+                    self.authorize(request, owner)
                 self.active = owner
                 acquired = True
             yield

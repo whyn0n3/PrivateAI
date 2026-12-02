@@ -7,7 +7,34 @@ from textual.app import App, ComposeResult, SystemCommand
 from textual.suggester import SuggestFromList
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.theme import Theme
-from textual.widgets import Footer, Input, Label, ListItem, ListView, LoadingIndicator, Markdown, Static
+from textual.screen import ModalScreen
+from textual.widgets import Footer, Input, Label, ListItem, ListView, LoadingIndicator, Markdown, Static, TextArea
+
+
+class DraftEditor(ModalScreen[str | None]):
+    BINDINGS = [('ctrl+enter', 'send', 'Отправить'), ('escape', 'discard', 'Назад')]
+
+    def __init__(self, draft: str):
+        super().__init__()
+        self.draft = draft
+
+    def compose(self) -> ComposeResult:
+        yield Label('Сообщение · Ctrl+Enter отправить · Esc вернуться')
+        yield TextArea(self.draft, id='long-draft', soft_wrap=True)
+        yield Footer()
+
+    def on_mount(self):
+        self.query_one(TextArea).focus()
+
+    def action_send(self):
+        text = self.query_one(TextArea).text
+        if not 1 <= len(text.strip()) <= 8192:
+            self.notify('Допустимо от 1 до 8192 символов', severity='warning')
+            return
+        self.dismiss(text)
+
+    def action_discard(self):
+        self.dismiss(None)
 
 
 class Workspace(App):
@@ -27,7 +54,7 @@ class Workspace(App):
     .reply { padding: 0 1; margin-bottom: 1; }
     '''
     BINDINGS = [('ctrl+n', 'new_chat', 'Новый'), ('ctrl+s', 'stop', 'Стоп'),
-                ('f2', 'sidebar', 'История'), ('f3', 'toggle_theme', 'Тема'), ('ctrl+q', 'quit', 'Выход')]
+                ('f2', 'sidebar', 'История'), ('f3', 'toggle_theme', 'Тема'), ('f4','edit_draft','Редактор'), ('ctrl+q', 'quit', 'Выход')]
 
     def __init__(self, client: httpx.AsyncClient, motion: str = 'full'):
         super().__init__()
@@ -103,6 +130,16 @@ class Workspace(App):
 
     def action_toggle_theme(self):
         self.theme = 'privateai-light' if self.theme == 'privateai-dark' else 'privateai-dark'
+
+    def action_edit_draft(self):
+        if self.busy: return
+        draft = self.query_one('#draft',Input)
+        def send(text):
+            if text is not None and not self.busy:
+                draft.value = ''
+                self.busy = True
+                self.worker_task = self.generate(text)
+        self.push_screen(DraftEditor(draft.value), send)
 
     async def action_new_chat(self):
         if not self.busy:

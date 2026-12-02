@@ -40,3 +40,16 @@ def test_trust_does_not_authorize_write(tmp_path):
         approvals = iter([True, True, False])
         project(client,tmp_path,['new.md'],'Create',approve=lambda _: next(approvals),console=Console(),trusted=['run_tests'])
     assert not (tmp_path/'new.md').exists()
+
+
+def test_read_only_survives_resume(tmp_path):
+    state = {}
+    def broken(request): raise httpx.ReadError('offline')
+    with httpx.Client(base_url='http://local',transport=httpx.MockTransport(broken)) as client:
+        with pytest.raises(httpx.ReadError):
+            project(client,tmp_path,['x.py'],'edit',approve=lambda _: True,console=Console(),read_only=True,save=state.update)
+    def proposal(request): return httpx.Response(200,json={'tool':'write_file','file':1,'content':'text'})
+    with httpx.Client(base_url='http://local',transport=httpx.MockTransport(proposal)) as client:
+        with pytest.raises(ValueError,match='не разрешена'):
+            project(client,tmp_path,['x.py'],'edit',approve=lambda _: True,console=Console(),saved=state)
+    assert not (tmp_path/'x.py').exists()

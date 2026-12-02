@@ -87,6 +87,7 @@ byId('theme').onclick = () => document.documentElement.classList.toggle('light')
 async function openAccess(user) {
   selected = user; const dialog=byId('access'); const list=byId('credentials');
   byId('access-title').textContent='Доступ: '+user.name; byId('limit').value=user.queue_limit;
+  byId('erase-user').hidden = !user.blocked || ownId === user.id;
   byId('access-note').textContent='Загрузка…'; list.replaceChildren(); if (!dialog.open) dialog.showModal();
   try {
     const rows=await api(`/api/admin/users/${user.id}/access`);
@@ -104,6 +105,15 @@ async function openAccess(user) {
   } catch(error){byId('access-note').textContent=error.message;}
 }
 byId('close-access').onclick=()=>byId('access').close();
+byId('erase-user').onclick = async () => {
+  const user = selected;
+  const name = window.prompt(`Все диалоги аккаунта будут удалены из действующей базы. Введите имя: ${user.name}`);
+  if (name !== user.name) return;
+  try {
+    await api(`/api/admin/users/${user.id}`, 'DELETE', {confirm_name:name});
+    byId('access').close(); await refresh(); notice('Аккаунт удалён');
+  } catch (error) { byId('access-note').textContent = error.message; }
+};
 byId('save-limit').onclick=async()=>{
   const value=byId('limit').valueAsNumber;
   if (!Number.isInteger(value) || value<1 || value>16) {byId('access-note').textContent='Допустимо от 1 до 16'; return;}

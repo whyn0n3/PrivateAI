@@ -159,6 +159,8 @@ def project(client, root: Path, names: list[str], goal: str, *, approve, console
     if '..' in root.parts:
         raise ValueError('Укажите рабочую область без родительских переходов')
     root = root.absolute()
+    if root.drive.startswith('\\\\'):
+        raise ValueError('Нужна локальная рабочая область, не сетевой путь')
     if root == Path(root.anchor) or root == Path.home() or not root.is_dir():
         raise ValueError('Выберите конкретный каталог проекта')
     if os.name == 'nt':
@@ -174,12 +176,14 @@ def project(client, root: Path, names: list[str], goal: str, *, approve, console
     if sum(len(f.content) for f in turn.files) > 24000:
         raise ValueError('Суммарный лимит — 24000 символов')
     state = {'workspace': str(root), 'names': names, 'goal': goal, 'server': str(client.base_url),
-             'hashes': fingerprints(originals), 'results': [], 'done': False}
+             'hashes': fingerprints(originals), 'results': [], 'done': False, 'read_only':read_only}
     if saved is not None:
         if saved['done']: raise ValueError('Задача уже завершена')
         if any(state[k] != saved[k] for k in ('workspace','names','goal','server','hashes')):
             raise ValueError('Файлы или параметры изменились. Проверьте diff и начните новую задачу')
-        state = saved.copy(); turn.results = list(state['results'])
+        # Old checkpoints did not record the original permission mode. Resume those read-only.
+        read_only = read_only or saved.get('read_only', True)
+        state = {**saved, 'read_only':read_only}; turn.results = list(state['results'])
         console.print(f'Возобновление: завершено шагов {len(turn.results)}', markup=False)
         for result in turn.results: console.print(printable(result), markup=False)
     console.print(f'Проект: {root}\nСервер: {client.base_url}', markup=False)

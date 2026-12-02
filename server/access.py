@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
@@ -23,9 +23,18 @@ def identity(db, token, *, session=False):
     return dict(row)
 
 
-def current_user(token: Token):
+def current_user(request: Request, token: Token):
     with database() as db:
-        return identity(db, token)
+        user = identity(db, token)
+    request.state.access_token = token
+    return user
+
+
+def authorize_generation(request: Request, owner: int) -> None:
+    # The request may have spent two minutes waiting since FastAPI authenticated it.
+    with database() as db:
+        if identity(db, request.state.access_token)['id'] != owner:
+            raise HTTPException(401)
 
 
 User = Annotated[dict, Depends(current_user)]
@@ -49,6 +58,24 @@ class BlockRequest(BaseModel):
 
 class QueueLimit(BaseModel):
     value: int = Field(ge=1, le=16, strict=True)
+
+
+class DeleteAccount(BaseModel):
+    confirm_name: str = Field(min_length=1, max_length=64)
+
+
+@router.delete('/api/admin/users/{user_id}')
+def delete_account(user_id: int, data: DeleteAccount, token: Token):
+    with database() as db:
+        db.execute('BEGIN IMMEDIATE')
+        admin = administrator(db, token)
+        row = db.execute('SELECT name,blocked FROM users WHERE id=?', (user_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404)
+        if user_id == admin['id'] or not row['blocked'] or data.confirm_name != row['name']:
+            raise HTTPException(409, 'Заблокируйте аккаунт и подтвердите точное имя')
+        db.execute('DELETE FROM users WHERE id=?', (user_id,))
+    return {'deleted': True}
 
 
 @router.get('/api/auth/sessions')

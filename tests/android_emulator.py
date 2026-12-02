@@ -49,11 +49,12 @@ def run(serial, vision=False):
         x,y,r,b = map(int,re.findall(r'\d+',node.get('bounds')))
         adb('shell','input','tap',str((x+r)//2),str((y+b)//2))
 
-    def fill(index, value):
+    def fill(index, value, replace=False):
         tap(find(edit=index))
         end = time.monotonic() + 8
         while find(edit=index).get('focused') != 'true':
             if time.monotonic() > end: raise AssertionError('Поле не получило фокус')
+        if replace: adb('shell','input','keycombination','113','29')
         adb('shell','input','text',value)
         if b'mInputShown=true' in adb('shell','dumpsys','input_method'):
             adb('shell','input','keyevent','KEYCODE_BACK')
@@ -97,7 +98,13 @@ def run(serial, vision=False):
                 print('Android Vision: system picker, preview, consent, Mock size and unchanged history passed')
             adb('shell','am','force-stop','ai.privateai.mobile')
             adb('shell','am','start','-n','ai.privateai.mobile/.ChatActivity'); find('История обновлена')
-            tap(find('История')); fill(0,'Smoke'); tap(find('AndroidSmoke')); find('[Mock Inference]'); tap(find('Выйти')); find('Вы вышли')
+            tap(find('История')); fill(0,'Smoke'); tap(find('Изменить')); fill(0,'AndroidSmokeRenamed',replace=True); tap(find('Сохранить')); find('Название сохранено')
+            assert client_history(base,token)[0]['title'].endswith('Renamed')
+            tap(find('AndroidSmoke')); find('[Mock Inference]'); tap(find('История')); tap(find('Изменить'))
+            tap(find('Удалить диалог')); tap(find('Отмена')); assert len(client_history(base,token)) == 1
+            tap(find('Изменить')); tap(find('Удалить диалог')); tap(find('Удалить')); find('Диалог удалён')
+            assert not client_history(base,token)
+            tap(find('Выйти')); find('Вы вышли')
             print('Android: login, SSE, second device, Keystore restore, history and logout passed')
         finally:
             try:

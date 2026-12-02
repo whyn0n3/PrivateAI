@@ -44,6 +44,10 @@ def test_two_devices_and_isolation(client):
     r = client.post('/v1/chat/completions', json=body, headers=second)
     assert r.headers['x-chat-id'] == chat and r.text.endswith('data: [DONE]\n\n')
     path = '/api/chats/' + chat
+    assert client.patch(path,headers=root,json={'title':'чужой'}).status_code == 404
+    assert client.patch(path,headers=first,json={'title':'   '}).status_code == 422
+    assert client.patch(path,headers=first,json={'title':' Новый заголовок '}).status_code == 200
+    assert client.get('/api/chats',headers=second).json()[0]['title']=='Новый заголовок'
     assert len(client.get(path, headers=first).json()) == 4
     assert client.get('/api/chats', headers=root).json() == []
     assert client.get(path, headers=root).status_code == 404
@@ -115,6 +119,17 @@ def test_devices_keys_and_block(client):
     for old in (alice, phone, api):
         assert client.get('/api/status', headers=old).status_code == 401
     assert login('alice', 'desktop').status_code == 200
+    params = {'confirm_name':'alice'}
+    assert client.request('DELETE',route,headers=owner,json=params).status_code == 409
+    client.patch(route,headers=owner,json={'blocked':True}).raise_for_status()
+    with database() as db:
+        db.execute('INSERT INTO chats VALUES(?,?,?)',('oldchat',uid,'title'))
+        db.execute("INSERT INTO messages(chat,role,content) VALUES('oldchat','user','text')")
+    assert client.request('DELETE',route,headers=owner,json={'confirm_name':'other'}).status_code == 409
+    assert client.request('DELETE',route,headers=owner,json=params).status_code == 200
+    with database() as db:
+        assert not db.execute('SELECT id FROM users WHERE id=?',(uid,)).fetchone()
+        assert not db.execute("SELECT id FROM messages WHERE chat='oldchat'").fetchone()
 
 
 def test_upgrade_live_session(tmp_path, monkeypatch):
@@ -202,3 +217,28 @@ def test_queue_cleanup_and_limits():
         assert served == [3] and not q.users and q.active is None
 
     asyncio.run(scenario())
+
+
+def test_revocation_while_waiting_releases_slot(client):
+    from types import SimpleNamespace
+    from fastapi.security import HTTPAuthorizationCredentials
+    from server.store import digest
+    from starlette.requests import Request
+    token = secrets.token_urlsafe()
+    with database() as db:
+        db.execute("INSERT INTO users(id,name,password) VALUES(1,'demo','unused')")
+        db.execute('INSERT INTO sessions(hash,owner,expires) VALUES(?,1,unixepoch()+60)',(digest(token),))
+    q = app.state.queue
+    request = Request({'type':'http','state':{'access_token':HTTPAuthorizationCredentials(scheme='Bearer',credentials=token)}})
+    async def disconnected(): return False
+    queued = SimpleNamespace(state=request.state,is_disconnected=disconnected)
+    async def attempt():
+        async with q.slot(1,queued): pytest.fail('Отозванный токен получил слот')
+    async def check():
+        async with q.slot(1,request):
+            waiter = asyncio.create_task(attempt()); await asyncio.sleep(0)
+            assert q.positions(1)==[1]
+            with database() as db: db.execute('DELETE FROM sessions WHERE hash=?',(digest(token),))
+        with pytest.raises(HTTPException) as exc: await waiter
+        assert exc.value.status_code==401 and not q.pending and not q.users and q.active is None
+    asyncio.run(check())

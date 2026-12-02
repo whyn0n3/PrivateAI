@@ -52,3 +52,24 @@ def test_model_choice_and_code_profile():
                 assert sent[0]['model'] == 'privateai-mock' and sent[0]['temperature'] == 0.2
                 await pilot.press('ctrl+p'); assert app.screen is not app.screen_stack[0]
     asyncio.run(scenario())
+
+
+def test_multiline_editor_preserves_line_breaks():
+    from textual.widgets import TextArea
+    import json
+    sent = []
+    def handler(request):
+        if request.url.path == '/api/chats': return httpx.Response(200,json=[])
+        if request.url.path == '/api/status': return httpx.Response(200,json={'inference':'mock','queued':0})
+        sent.append(json.loads(request.content)['messages'][0]['content'])
+        return httpx.Response(200,headers={'x-chat-id':'test'},text='data: [DONE]\n\n')
+    async def check():
+        async with httpx.AsyncClient(base_url='http://test',transport=httpx.MockTransport(handler)) as client:
+            app = Workspace(client,'disabled')
+            async with app.run_test() as pilot:
+                app.query_one(Input).value = 'Черновик'
+                await pilot.press('f4','escape'); assert app.query_one(Input).value == 'Черновик' and not sent
+                await pilot.press('f4'); app.screen.query_one(TextArea).text = 'Раз\nДва'
+                await pilot.press('ctrl+enter'); await app.workers.wait_for_complete()
+                assert sent == ['Раз\nДва']
+    asyncio.run(check())

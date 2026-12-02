@@ -125,15 +125,15 @@ class ChatState(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun request(path: String, body: JSONObject? = null): Call {
+    private fun request(path: String, body: JSONObject? = null, method: String = if (body == null) "GET" else "POST"): Call {
         val builder = Request.Builder().url(base + path)
         if (token.isNotEmpty()) builder.header("Authorization", "Bearer $token")
-        body?.let { builder.post(it.toString().toRequestBody("application/json".toMediaType())) }
+        builder.method(method, body?.toString()?.toRequestBody("application/json".toMediaType()))
         return http.newCall(builder.build()).also { call = it }
     }
 
-    private suspend fun fetch(path: String, body: JSONObject? = null): String {
-        val pending = request(path, body)
+    private suspend fun fetch(path: String, body: JSONObject? = null, method: String = if (body == null) "GET" else "POST"): String {
+        val pending = request(path, body, method)
         val result = withContext(Dispatchers.IO) { pending.execute().use { it.code to it.body!!.string() } }
         if (result.first == 401) clearSession()
         check(result.first in 200..299) { "Сервер вернул HTTP ${result.first}" }
@@ -158,6 +158,14 @@ class ChatState(application: Application) : AndroidViewModel(application) {
         if (model !in models) model = models.firstOrNull().orEmpty()
     }
     fun refresh() = operation { loadHistory(); notice = "История обновлена" }
+    fun rename(id: String, title: String) = operation {
+        fetch("/api/chats/$id",JSONObject().put("title",title.trim()),"PATCH"); loadHistory(); notice = "Название сохранено"
+    }
+    fun deleteChat(id: String) = operation {
+        fetch("/api/chats/$id",method="DELETE")
+        if (chat == id) { chat = null; lines.clear(); removeAttachment() }
+        loadHistory(); notice = "Диалог удалён"
+    }
     fun open(id: String) = operation {
         val rows = JSONArray(fetch("/api/chats/$id"))
         lines.clear(); repeat(rows.length()) { val m = rows.getJSONObject(it); lines.add(Line(m.getString("role"), m.getString("content"))) }
@@ -211,6 +219,9 @@ private fun Screen(vm: ChatState) {
     var settings by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("") }
     var preview by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Conversation?>(null) }
+    var deleting by remember { mutableStateOf<Conversation?>(null) }
+    var title by remember { mutableStateOf("") }
     val haptics = LocalHapticFeedback.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.attach(uri) }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.attachImage(uri) }
@@ -240,7 +251,10 @@ private fun Screen(vm: ChatState) {
                     TextButton(onClick = { vm.logout() }, enabled = !vm.busy) { Text("Выйти") } }
                 if (showHistory) OutlinedTextField(filter,{ filter = it },label = { Text("Поиск по диалогам") }, singleLine = true)
                 if (showHistory) LazyColumn(Modifier.weight(1f)) { items(vm.history.filter { it.title.contains(filter,ignoreCase=true) }, key = { it.id }) { item ->
-                    TextButton(onClick = { vm.open(item.id); showHistory = false }, enabled = !vm.busy) { Text(item.title) }
+                    Row(Modifier.fillMaxWidth()) {
+                        TextButton(modifier=Modifier.weight(1f),onClick = { vm.open(item.id); showHistory = false }, enabled = !vm.busy) { Text(item.title) }
+                        TextButton(onClick={editing=item; title=item.title},enabled=!vm.busy) { Text("Изменить") }
+                    }
                 } } else {
                     val list = rememberLazyListState()
                     LaunchedEffect(vm.lines.size) { if (vm.lines.isNotEmpty()) list.scrollToItem(vm.lines.lastIndex) }
@@ -268,6 +282,14 @@ private fun Screen(vm: ChatState) {
             Text("Температура: %.2f".format(vm.temperature)); Slider(vm.temperature,{vm.temperature=it},valueRange=0f..2f)
             Text("Лимит токенов: ${vm.maxTokens}"); Slider(vm.maxTokens.toFloat(),{vm.maxTokens=it.toInt()},valueRange=32f..2048f)
         }},confirmButton={TextButton(onClick={settings=false}) { Text("Готово") }})
+        editing?.let { item -> AlertDialog(onDismissRequest={editing=null},title={Text("Диалог")},text={Column {
+            OutlinedTextField(title,{title=it},label={Text("Название")},singleLine=true)
+            TextButton(onClick={editing=null; deleting=item}) { Text("Удалить диалог") }
+        }},confirmButton={TextButton(enabled=title.trim().length in 1..80,onClick={editing=null; vm.rename(item.id,title)}) {Text("Сохранить")}},
+            dismissButton={TextButton(onClick={editing=null}) { Text("Отмена") }}) }
+        deleting?.let { item -> AlertDialog(onDismissRequest={deleting=null},title={Text("Удалить диалог?")},text={Text("«${item.title}» будет удалён с сервера для всех ваших устройств.")},
+            confirmButton={TextButton(onClick={deleting=null; vm.deleteChat(item.id)}) { Text("Удалить") }},
+            dismissButton={TextButton(onClick={deleting=null}) { Text("Отмена") }}) }
         if (preview && vm.attachment != null) AlertDialog(onDismissRequest={preview=false},title={Text("Передать этот документ серверу?")},text={
             LazyColumn(Modifier.heightIn(max=300.dp)) { item { Text(vm.attachment.orEmpty()) } }
         }, confirmButton={TextButton(onClick={preview=false; vm.send(draft.trim()); draft=""}, enabled=draft.isNotBlank()) { Text("Передать") }},

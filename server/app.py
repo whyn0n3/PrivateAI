@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.staticfiles import StaticFiles
 
 from .queue import GenerationQueue
-from .access import Token, User, administrator, identity, router
+from .access import Token, User, administrator, authorize_generation, identity, router
 from .agent import router as agent_router
 from .project import router as project_router
 from .computer import router as computer_router
@@ -56,6 +56,10 @@ class Completion(BaseModel):
     chat_id: str | None = Field(default=None, max_length=64)
 
 
+class ChatTitle(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     engine = Inference()
@@ -66,7 +70,7 @@ async def lifespan(app: FastAPI):
             row = db.execute('SELECT queue_limit FROM users WHERE id=? AND blocked=0',(owner,)).fetchone()
             if not row: raise HTTPException(401)
             return row[0]
-    app.state.queue = GenerationQueue(account_limit=account_limit)
+    app.state.queue = GenerationQueue(account_limit=account_limit, authorize=authorize_generation)
     app.state.attempts = deque()
     app.state.password_slots = asyncio.Semaphore(2)
     app.state.dummy_hash = passwords.hash(new_token())
@@ -166,8 +170,8 @@ async def login(data: Login, request: Request):
     with database() as db:
         db.execute('DELETE FROM sessions WHERE expires<=unixepoch()')
         inserted = db.execute('INSERT INTO sessions(hash,owner,expires,public_id,device) '
-                              'SELECT ?,id,unixepoch()+86400,?,? FROM users WHERE id=? AND blocked=0',
-                              (digest(value), uuid4().hex, data.device, row['id']))
+                              'SELECT ?,id,unixepoch()+86400,?,? FROM users WHERE id=? AND name=? AND password=? AND blocked=0',
+                              (digest(value), uuid4().hex, data.device, row['id'], data.name, row['password']))
         if not inserted.rowcount:
             raise HTTPException(401, 'Доступ недоступен')
     return {'access_token': value, 'token_type': 'bearer', 'expires_in': 86400}
@@ -223,6 +227,17 @@ def delete(chat: str, user: User):
         if not db.execute('DELETE FROM chats WHERE id=? AND owner=?', (chat, user['id'])).rowcount:
             raise HTTPException(404)
     return {'deleted': True}
+
+
+@app.patch('/api/chats/{chat}')
+def rename_chat(chat: str, data: ChatTitle, user: User):
+    title = data.title.strip()
+    if not title:
+        raise HTTPException(422, 'Название не может быть пустым')
+    with database() as db:
+        if not db.execute('UPDATE chats SET title=? WHERE id=? AND owner=?', (title,chat,user['id'])).rowcount:
+            raise HTTPException(404)
+    return {'id':chat, 'title':title}
 
 
 @app.post('/v1/chat/completions')
