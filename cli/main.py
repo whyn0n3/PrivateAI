@@ -66,6 +66,9 @@ def main():
     export.add_argument('chat_id', type=public_id)
     export.add_argument('file', type=Path)
     ask = commands.add_parser('ask')
+    agent = commands.add_parser('agent', help='Анализ выбранных TXT/Markdown в режиме чтения')
+    agent.add_argument('goal')
+    agent.add_argument('files', type=Path, nargs='+')
     commands.add_parser('tui').add_argument('--motion', choices=['full', 'reduced', 'disabled'], default='full')
     ask.add_argument('prompt')
     ask.add_argument('--chat-id')
@@ -91,7 +94,16 @@ def main():
             if not token:
                 raise ValueError('Сначала выполните login')
             client.headers['Authorization'] = 'Bearer ' + token
-            if args.command == 'tui':
+            if args.command == 'agent':
+                from cli.agent import analyze, snapshot
+                documents = snapshot(args.files)
+                print('Сервер:', args.server)
+                for name, text in documents:
+                    print(visible(f'Документ: {name}\n{text}\n'))
+                if input('Передать эти документы серверу для этой задачи? [да/нет] ').strip().casefold() != 'да':
+                    return
+                print(visible(analyze(client, args.goal, documents, lambda s: print(visible(s)))))
+            elif args.command == 'tui':
                 from cli.tui import run_workspace
                 asyncio.run(run_workspace(args.server, token, args.motion))
             elif args.command == 'ask':

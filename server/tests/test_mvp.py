@@ -127,6 +127,35 @@ def test_invalid_input_is_bounded_and_private(client):
     assert r.status_code == 413
 
 
+def test_agent_mock_reads_only_selected_documents(client, tmp_path):
+    from cli.agent import analyze, snapshot
+    from server.store import digest
+    token = secrets.token_urlsafe()
+    with database() as db:
+        db.execute("INSERT INTO users(id,name,password) VALUES(1,'demo','unused')")
+        db.execute('INSERT INTO sessions(hash,owner,expires) VALUES(?,1,unixepoch()+600)', (digest(token),))
+    client.headers['Authorization'] = 'Bearer ' + token
+    paths = [tmp_path / 'one.md', tmp_path / 'two.txt']
+    for path in paths:
+        path.write_text('Только данные', encoding='utf8')
+    documents = snapshot(paths)
+    steps = []
+    assert analyze(client, 'Сравни документы', documents, steps.append).endswith(': 2')
+    assert len(steps) == 3 and steps[-1].endswith('finish')
+    assert client.get('/api/chats').json() == []
+
+
+@pytest.mark.parametrize('tool,index', [('shell', 1), ('read_document', 2), ('read_document', 1)])
+def test_agent_rejects_unknown_out_of_range_and_repeated(tool, index):
+    import httpx
+    from cli.agent import analyze
+    def response(request):
+        return httpx.Response(200, json={'tool': tool, 'document': index})
+    with httpx.Client(base_url='http://test', transport=httpx.MockTransport(response)) as client:
+        with pytest.raises(ValueError):
+            analyze(client, 'test', [('test.txt', 'data')], lambda _: None)
+
+
 def test_queue_cleanup_and_limits():
     class Request:
         async def is_disconnected(self):
