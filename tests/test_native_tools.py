@@ -32,3 +32,25 @@ def test_native_call_contract(bad):
             else:
                 assert isinstance(await project(turn, request, {'id':1}), WriteFile)
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('verified,tool,valid', [(False,'fill',True),(False,'invoke',False),(True,'fill',False),(True,'finish',True)])
+def test_selected_control_contract(verified, tool, valid):
+    from shared.computer import ComputerTurn
+    from server.computer import computer
+    async def scenario():
+        def handler(request):
+            body = json.loads(request.content)
+            assert [t['function']['name'] for t in body['tools']] == (['finish'] if verified else ['fill','finish'])
+            arguments = {'fill':{'text':'Demo'}, 'invoke':{}, 'finish':{'report':'OK'}}[tool]
+            call = {'type':'function','function':{'name':tool,'arguments':json.dumps(arguments)}}
+            return httpx.Response(200,json={'choices':[{'message':{'tool_calls':[call]}}]})
+        async with httpx.AsyncClient(base_url='http://engine',transport=httpx.MockTransport(handler)) as client:
+            state = SimpleNamespace(engine=SimpleNamespace(mode='llama.cpp',backend_model='test',client=client),queue=GenerationQueue())
+            turn = ComputerTurn.model_validate({'goal':'Test','target':{'kind':'Edit','name':'Input'},'verified':verified})
+            request = SimpleNamespace(app=SimpleNamespace(state=state))
+            if valid: assert (await computer(turn, request, {'id':1})).tool == tool
+            else:
+                with pytest.raises(HTTPException) as error: await computer(turn, request, {'id':1})
+                assert error.value.status_code == 502
+    asyncio.run(scenario())

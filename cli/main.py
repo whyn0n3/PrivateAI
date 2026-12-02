@@ -79,14 +79,19 @@ def main():
     ask.add_argument('prompt')
     ask.add_argument('--chat-id')
     commands.add_parser('show').add_argument('chat_id', type=public_id)
-    commands.add_parser('computer', help='Локальная панель Windows UI Automation')
+    commands.add_parser('computer', help='Локальная панель Windows UI Automation').add_argument('--model', action='store_true')
     commands.add_parser('browser', help='Семантическое управление отдельным окном Edge').add_argument('url')
     args = parser.parse_args()
     service = 'PrivateAI:' + args.server
     try:
         if args.command == 'computer':
             from cli.computer import panel
-            panel()
+            if args.model:
+                token = os.getenv('PRIVATEAI_TOKEN') or keyring.get_password(service, 'session')
+                if not token: raise ValueError('Сначала выполните login')
+                panel(args.server, token)
+            else:
+                panel()
             return
         if args.command == 'browser':
             from cli.browser import browse

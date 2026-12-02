@@ -93,7 +93,24 @@ def native_input(window, pid, element, kind, op, text):
     raise ValueError('Требуется кнопка или обычное поле и 1–256 печатных символов')
 
 
-def panel():
+def propose(channel, server, token, goal, target, verified):
+    import httpx
+    from shared.computer import parser
+    try:
+        with httpx.Client(base_url=server, trust_env=False, timeout=30, headers={'Authorization': 'Bearer ' + token}) as client:
+            response = client.post('/api/agent/computer', json={'goal': goal, 'target': {'kind': target[1], 'name': target[2]}, 'verified': verified})
+            action = parser.validate_python(response.raise_for_status().json())
+            expected = 'fill' if target[1] == 'Edit' else 'invoke'
+            if action.tool != 'finish' and (verified or action.tool != expected):
+                raise ValueError('Действие не соответствует выбранной цели')
+            channel.send((True, action.model_dump()))
+    except Exception as exc:
+        channel.send((False, str(exc)))
+    finally:
+        channel.close()
+
+
+def panel(server=None, token=None):
     if os.name != 'nt':
         raise ValueError('Для Computer Use требуется Windows')
     import tkinter as tk
@@ -135,6 +152,7 @@ def panel():
     deadline = 0.0
     operations = 0
     paused = False
+    plan = None
     windows, items, borders = [], [], []
     status = tk.StringVar(value='Выберите одно окно')
     clock = tk.StringVar()
@@ -194,14 +212,16 @@ def panel():
         shutdown.set(); cancel(); root.destroy()
 
     def pause():
-        nonlocal paused
+        nonlocal paused, plan
+        plan = None
         paused = not paused
         cancel(); status.set('Пауза' if paused else 'Готово'); pause_button.configure(text='Продолжить' if paused else 'Пауза')
 
     def start(op):
-        nonlocal process, receiver, pending, deadline
+        nonlocal process, receiver, pending, deadline, plan
         if paused or process:
             return
+        target_worker = worker
         if op == 'windows':
             args = [os.getpid()]; items.clear(); item_box.set(''); item_box.configure(values=[])
         else:
@@ -214,21 +234,34 @@ def panel():
                 j = item_box.current()
                 if j < 0: return
                 target = items[j]
-                action = 'invoke' if target[1] == 'Button' else 'fill'
-                if method.get(): action = 'mouse' if target[1] == 'Button' else 'keyboard'
-                detail = f'{action} · {windows[i][2]} · {target[1]} {target[2]}'
-                if action == 'fill': detail += '\nТекст: ' + text.get()
-                # Non-modal armed state is not used: confirm each mutation separately.
-                if not messagebox.askyesno('Разрешить действие?', detail, parent=root): return
-                if paused or stopped.is_set() or not root.winfo_exists(): return
-                op = action; args.extend([target, text.get()]); clear_borders()
+                if op in ('plan', 'report'):
+                    if op == 'plan':
+                        goal = text.get().strip()
+                        if not 1 <= len(goal) <= 256: status.set('Введите задачу (1–256 символов)'); return
+                        if not messagebox.askyesno('Передать модели?', f'{server}\n{target[1]}: {target[2]}\nЗадача: {goal}', parent=root): return
+                        plan = (tuple(args), target, goal)
+                    if not plan or plan[:2] != (tuple(args), target) or stopped.is_set(): return
+                    args = (server, token, plan[2], target, op == 'report'); target_worker = propose
+                else:
+                    action = 'invoke' if target[1] == 'Button' else 'fill'
+                    if op == 'suggested':
+                        if not plan or plan[:2] != (tuple(args), target): return
+                    else:
+                        plan = None
+                        if method.get(): action = 'mouse' if target[1] == 'Button' else 'keyboard'
+                    detail = f'{action} · {windows[i][2]} · {target[1]} {target[2]}'
+                    if action in ('fill', 'keyboard'): detail += '\nТекст: ' + text.get()
+                    if not messagebox.askyesno('Разрешить действие?', detail, parent=root): plan = None; return
+                    if paused or stopped.is_set() or not root.winfo_exists(): return
+                    op = action; args.extend([target, text.get()]); clear_borders()
         pending = op; status.set('Выполняется: ' + op); deadline = time.monotonic() + 12
         receiver, sender = context.Pipe(duplex=False)
-        process = context.Process(target=worker, args=(sender, op, args), daemon=True)
+        process_args = (sender, op, args) if target_worker is worker else (sender, *args)
+        process = context.Process(target=target_worker, args=process_args, daemon=True)
         process.start(); sender.close()
 
     def tick():
-        nonlocal operations
+        nonlocal operations, plan
         if stopped.is_set():
             stop(); return
         clock.set(f'Операций: {operations}   ·   {int(time.monotonic()-started)} с   ·   Стоп: Ctrl+Alt+F12')
@@ -240,8 +273,18 @@ def panel():
                 windows[:] = data; window_box.set(''); window_box.configure(values=[f'{w[2]} · {w[1]}' for w in data]); status.set('Выберите окно')
             elif ok and pending == 'inspect':
                 items[:] = data; item_box.configure(values=[f'{i+1}. {v[1]} · {v[2]}' for i,v in enumerate(data)]); status.set(f'Найдено элементов: {len(data)}')
+            elif ok and pending in ('plan', 'report'):
+                if data['tool'] == 'finish': status.set(data['report']); plan = None
+                elif plan:
+                    if data['tool'] == 'fill': text.delete(0,'end'); text.insert(0,data['text'])
+                    start('suggested')
             else:
                 operations += int(ok); status.set(str(data)[:200])
+                if ok and plan and pending == 'fill': start('report')
+                elif ok and plan and pending == 'invoke':
+                    if messagebox.askyesno('Проверка результата', 'Целевое окно достигло ожидаемого состояния?', parent=root): start('report')
+                    else: plan = None
+                else: plan = None
         elif process and time.monotonic() > deadline:
             cancel(); status.set('Операция остановлена по тайм-ауту')
         root.after(40, tick)
@@ -250,6 +293,7 @@ def panel():
     item_box.bind('<<ComboboxSelected>>', outline)
     for label, fn in [('Окна', lambda: start('windows')), ('Выполнить', lambda: start('action'))]:
         ttk.Button(bar,text=label,command=fn).pack(side='left')
+    if server: ttk.Button(bar,text='Модель',command=lambda: start('plan')).pack(side='left')
     pause_button = ttk.Button(bar,text='Пауза',command=pause); pause_button.pack(side='left')
     ttk.Button(bar,text='Стоп',command=stop).pack(side='left')
     root.protocol('WM_DELETE_WINDOW', stop); root.after(0,tick); root.after(20,lambda: start('windows')); root.mainloop()
