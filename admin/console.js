@@ -25,12 +25,15 @@ function render() {
 async function refresh() {
   notice('Загрузка…');
   try {
-    const [users, status] = await Promise.all([api('/api/admin/users'), api('/api/status')]);
+    const [users, status, hardware] = await Promise.all([api('/api/admin/users'), api('/api/status'), api('/api/admin/gpu')]);
+    byId('gpu').textContent = hardware.available ? hardware.gpus.map(g =>
+      `${g.name} · ${g.temperature_c ?? '—'} °C · загрузка ${g.utilization_pct ?? '—'} % · VRAM ${g.memory_used_mib ?? '—'} / ${g.memory_total_mib ?? '—'} МиБ`).join(' | ') : 'Телеметрия NVIDIA недоступна';
     accounts = users; render();
     for (const [id, value] of Object.entries({mode:status.inference, active:status.active, queued:status.queued})) byId(id).textContent = value;
     notice('Данные обновлены');
   } catch (error) {
     accounts = []; render();
+    byId('gpu').textContent = 'Нет измерения';
     for (const id of ['mode','active','queued']) byId(id).textContent = '—';
     notice(error.message); throw error;
   }

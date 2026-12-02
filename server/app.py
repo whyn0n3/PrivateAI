@@ -21,6 +21,7 @@ from .queue import GenerationQueue
 from .access import Token, User, administrator, identity, router
 from .agent import router as agent_router
 from .project import router as project_router
+from .monitoring import router as monitoring_router
 from .body_limit import BodyLimit
 from .inference import Inference, InferenceError
 from .store import database, digest, initialize, new_token, passwords
@@ -74,6 +75,7 @@ app.add_middleware(BodyLimit)
 app.include_router(router)
 app.include_router(agent_router)
 app.include_router(project_router)
+app.include_router(monitoring_router)
 app.mount('/admin', StaticFiles(directory=Path(__file__).resolve().parents[1] / 'admin', html=True), name='console')
 
 
