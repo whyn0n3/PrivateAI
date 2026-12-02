@@ -8,4 +8,11 @@ services:
     security_opt: [no-new-privileges:true]
     tmpfs: ['/tmp:size=256m,mode=1777']
     volumes: ['/srv/privateai/models:/models:ro']
-    command: ['-m','/models/qwen.gguf','--alias','chat','--host','0.0.0.0','--port','8080','-c','4096','-np','1','-ngl','99','--jinja']
+    environment:
+      LLAMA_ARG_MODEL: /models/${PRIVATEAI_WEIGHTS:-qwen.gguf}
+      LLAMA_ARG_CTX_SIZE: ${PRIVATEAI_CONTEXT:-4096}
+      LLAMA_ARG_N_GPU_LAYERS: ${PRIVATEAI_GPU_LAYERS:-99}
+      LLAMA_ARG_FLASH_ATTN: ${PRIVATEAI_FLASH_ATTN:-auto}
+      LLAMA_ARG_CACHE_TYPE_K: ${PRIVATEAI_KV_K:-f16}
+      LLAMA_ARG_CACHE_TYPE_V: ${PRIVATEAI_KV_V:-f16}
+    command: ['--alias','chat','--host','0.0.0.0','--port','8080','-np','1','--jinja']

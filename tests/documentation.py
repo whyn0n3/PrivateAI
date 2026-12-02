@@ -19,6 +19,12 @@ def verify(root: Path) -> None:
     numbers = [str(i) for i in range(1, 37)]
     if re.findall(r'^## (\d+)\.', spec, re.M) != numbers or re.findall(r'^\| (\d+) \|', matrix, re.M) != numbers:
         errors.append('Нумерация 36 разделов в спецификации или матрице нарушена')
+    covered = set()
+    for group in re.findall(r'^\| (§[^|]+)\|',matrix,re.M):
+        for first,last in re.findall(r'§(\d+)(?:–§(\d+))?',group):
+            covered.update(range(int(first),int(last or first)+1))
+    if covered != set(range(1,37)):
+        errors.append('Не все разделы получили предарендный статус')
     if errors:
         raise ValueError('\n'.join(errors))
 

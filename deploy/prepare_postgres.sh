@@ -14,5 +14,5 @@ printf '%s' "$password" > "$dir/pg_password"
 printf 'postgresql://privateai:%s@db:5432/privateai' "$password" > "$dir/database_url"
 # Compose file-based secrets use bind mounts: API is UID 10001 and must read its file.
 # On the host, the containing directory remains mode 0700.
-chmod 0444 "$dir/database_url"
+chmod 0444 "$dir/pg_password" "$dir/database_url"
 mv -T "$dir" .secrets

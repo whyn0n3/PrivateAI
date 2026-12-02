@@ -1,0 +1,3 @@
+services:
+  engine:
+    command: ['--alias','chat','--host','0.0.0.0','--port','8080','-np','1','--jinja','--mmproj','/models/mmproj-f16.gguf']

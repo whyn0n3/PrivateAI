@@ -48,25 +48,19 @@ if ! docker info --format '{{json .Runtimes}}' | grep -q '"nvidia"'; then
   systemctl restart docker
 fi
 install -d -m 0755 /srv/privateai/models
-target=/srv/privateai/models/qwen.gguf
-hash=1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529
-if [[ ! -e $target ]]; then
-  available=$(df -PB1 /srv/privateai/models | awk 'END {print $4}')
-  (( available >= 20000000000 )) || { echo 'Требуется 20 ГБ свободного места для весов'; exit 1; }
-  curl --fail --location --retry 3 --continue-at - --output "$target.partial" 'https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9/Qwen3.8-27B-UD-Q4_K_M.gguf'
-  echo "$hash  $target.partial" | sha256sum -c -
-  mv "$target.partial" "$target"
-else
-  echo "$hash  $target" | sha256sum -c -
-fi
+bash fetch_weights.sh q4
 if [[ ! -e .env ]]; then
   read -rp 'Публичное DNS-имя: ' domain
   [[ $domain =~ ^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$ ]] || exit 1
   if docker volume inspect privateai_database >/dev/null 2>&1; then
     echo 'Найден прежний том SQLite без deploy/.env. Восстановите прежнюю конфигурацию или перенесите данные по docs/POSTGRES.md.' >&2; exit 1
   fi
+  files=docker-compose.yml:gpu.yml:postgres.yml
+  vision=0
+  read -rp 'Добавить Vision-проектор 928 МБ к Q4? Введите YES или Enter: ' use_vision
+  if [[ $use_vision == YES ]]; then bash fetch_weights.sh vision; files+=:vision.yml; vision=1; fi
   bash prepare_postgres.sh
-  (umask 077; printf 'PRIVATEAI_DOMAIN=%s\nPRIVATEAI_ENGINE_URL=http://engine:8080\nPRIVATEAI_MODEL=chat\nCOMPOSE_FILE=docker-compose.yml:gpu.yml:postgres.yml\n' "$domain" >.env)
+  (umask 077; printf 'PRIVATEAI_DOMAIN=%s\nPRIVATEAI_ENGINE_URL=http://engine:8080\nPRIVATEAI_MODEL=chat\nPRIVATEAI_VISION=%s\nCOMPOSE_FILE=%s\n' "$domain" "$vision" "$files" >.env)
 fi
 compose=(docker compose)
 "${compose[@]}" config --quiet
@@ -76,10 +70,7 @@ for ((n=0;n<120;n++)); do
   sleep 3
 done
 (( n < 120 )) || { echo 'Модель не готова. См. docker compose logs engine'; exit 1; }
-if ! "${compose[@]}" exec -T api python -c "from server.store import database; import sys
-with database() as db: sys.exit(0 if db.execute('select 1 from users where admin=1 and blocked=0').fetchone() else 1)"; then
-  "${compose[@]}" exec api python -m server.store admin
-fi
+"${compose[@]}" exec api python -m server.store admin --ensure
 read -rp 'Разрешить HTTP/HTTPS и открыть Caddy? Введите YES: ' publish
 [[ $publish == YES ]] || { echo 'API остаётся внутренним'; exit 0; }
 # Never reset rules or guess the SSH port on a remote host.

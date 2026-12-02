@@ -1,4 +1,7 @@
 # PrivateAI
+[До аренды](docs/RENTAL_CHECKLIST.md) · [Приёмка RTX A5000](docs/SERVER_ACCEPTANCE.md) · [PostgreSQL, Alembic и миграция](docs/POSTGRES.md)
+
+Предарендный статус по строгому критерию ТЗ: **NOT READY**. Основной серверный путь с PostgreSQL и offline-просмотр Android испытаны без GPU. Непринятые программные требования перечислены в [матрице](docs/COMPLIANCE.md); они не заменены пометкой «нужен GPU».
 [Установка EXE](docs/INSTALL_WINDOWS.md) · [Установка APK](docs/INSTALL_ANDROID.md) · [Первый GPU-сервер](docs/FIRST_SERVER.md) · [Диагностика](docs/TROUBLESHOOTING.md)
 [Таблица соответствия всем 36 разделам ТЗ и незавершённые критерии](docs/COMPLIANCE.md).
 Для выделенного GPU-хоста подготовлен [установщик Ubuntu](docs/SERVER_SETUP.md); применение на арендованной A5000 ещё предстоит проверить. [Черновой PR и проверки GitHub Actions](https://github.com/whyn0n3/PrivateAI/pull/1).
