@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 import httpx
+from contextlib import nullcontext
 from textual.widgets import Input, Markdown
 
 from cli.tui import Workspace
@@ -30,6 +31,40 @@ def test_tui_conversation():
                     Path(os.environ['PRIVATEAI_TUI_PREVIEW']).write_text(app.export_screenshot(), encoding='utf8')
                 await pilot.press('f3', 'ctrl+n')
                 assert app.chat is None and app.theme == 'privateai-light'
+    asyncio.run(scenario())
+
+
+def test_english_agent_handoff(monkeypatch):
+    import subprocess
+    monkeypatch.setenv('PRIVATEAI_LANGUAGE', 'en')
+    calls = []
+    def launch(argv, *, env):
+        calls.append(argv)
+        assert env['PRIVATEAI_TOKEN'] == 'test-session' and 'test-session' not in argv
+        return subprocess.CompletedProcess(argv, 0)
+    monkeypatch.setattr(subprocess, 'run', launch)
+    answers = iter(['Compare figures', ''])
+    monkeypatch.setattr('builtins.input', lambda _: next(answers))
+    def handler(req):
+        return httpx.Response(200, json=[] if req.url.path == '/api/chats' else {'inference':'mock','queued':0})
+    async def scenario():
+        async with httpx.AsyncClient(base_url='http://local', headers={'Authorization':'Bearer test-session'}, transport=httpx.MockTransport(handler)) as client:
+            app = Workspace(client, 'disabled')
+            async with app.run_test() as pilot:
+                monkeypatch.setattr(app, 'suspend', nullcontext)
+                assert app.query_one(Input).placeholder.startswith('Message')
+                draft = app.query_one(Input)
+                draft.value = '/permissions'
+                await pilot.press('enter')
+                draft.value = 'unfinished'
+                await pilot.press('up')
+                assert draft.value == '/permissions'
+                await pilot.press('down')
+                assert draft.value == 'unfinished'
+                await app.command('/agent')
+                assert not calls
+                await app.command('/agent file with spaces.md')
+                assert calls[0][-4:] == ['agent', '--', 'Compare figures', 'file with spaces.md']
     asyncio.run(scenario())
 
 
