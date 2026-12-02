@@ -88,4 +88,5 @@
     <string name="regenerate">Другой ответ</string>
     <string name="regenerate_notice">Отправить последний вопрос отдельно, без предыдущих сообщений? Исходный диалог останется в истории.</string>
     <string name="copy_code">Скопировать код</string>
+    <string name="empty_chat">Пока нет сообщений. Задайте вопрос или прикрепите документ для предпросмотра.</string>
 </resources>

@@ -321,6 +321,7 @@ private fun Screen(vm: ChatState) {
                     }
                 } } else {
                     val list = rememberLazyListState()
+                    if (vm.lines.isEmpty()) Text(stringResource(R.string.empty_chat), color=colors.onSurfaceVariant)
                     val scrolling = rememberCoroutineScope()
                     LaunchedEffect(vm.lines.size) { if (vm.lines.isNotEmpty()) list.scrollToItem(vm.lines.lastIndex) }
                     LazyColumn(Modifier.weight(1f), state=list, verticalArrangement = Arrangement.spacedBy(8.dp)) { items(vm.lines) { line ->

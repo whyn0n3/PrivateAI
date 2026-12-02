@@ -7,27 +7,27 @@ from pathlib import Path
 def origin(url):
     p = urlsplit(url)
     if not p.hostname or p.username or p.password or p.scheme not in ('https', 'http'):
-        raise ValueError('Нужен адрес HTTP(S) без учётных данных')
+        raise ValueError(tr('Нужен адрес HTTP(S) без учётных данных', 'Enter an HTTP(S) address without credentials'))
     if p.scheme == 'http' and p.hostname not in ('127.0.0.1', 'localhost', '::1'):
-        raise ValueError('Для удалённого сайта нужен HTTPS')
+        raise ValueError(tr('Для удалённого сайта нужен HTTPS', 'Remote sites require HTTPS'))
     return p.scheme, p.hostname, p.port or (443 if p.scheme == 'https' else 80)
 
 
 def operate(page, role, name, text, approve):
     if role not in ('button', 'textbox', 'link') or not name:
-        raise ValueError('Укажите роль button/textbox/link и точное доступное имя')
+        raise ValueError(tr('Укажите роль button/textbox/link и точное доступное имя', 'Specify button/textbox/link and the exact accessible name'))
     target = page.get_by_role(role, name=name, exact=True)
     if target.count() != 1 or not target.is_visible() or not target.is_enabled():
-        raise ValueError('Однозначный доступный элемент не найден')
+        raise ValueError(tr('Однозначный доступный элемент не найден', 'No unique accessible control found'))
     target.highlight()
     if not approve(f'{role} · {name} · ' + (tr('ввести показанный текст: ', 'enter displayed text: ') + str(text) if role == 'textbox' else tr('нажать','click'))):
         return tr('Отменено','Cancelled')
     if role == 'textbox':
         if text is None or len(text) > 2048 or target.get_attribute('type') == 'password':
-            raise ValueError('Недопустимый ввод')
+            raise ValueError(tr('Недопустимый ввод', 'Invalid input'))
         target.fill(text, timeout=3000)
         if target.input_value() != text:
-            raise ValueError('Текст не подтверждён')
+            raise ValueError(tr('Текст не подтверждён', 'Text was not verified'))
         return tr('Текст проверен','Text verified')
     target.click(timeout=3000)
     return tr('Нажатие выполнено · ', 'Clicked · ') + page.title()
@@ -94,7 +94,7 @@ def browse(url, approve, ask, show):
                     show(str(exc))
             browser.close()
     except Error as exc:
-        raise ValueError(f'Браузер: {exc}') from exc
+        raise ValueError(tr(f'Браузер: {exc}', f'Browser: {exc}')) from exc
 
 
 def upload_document(page, scope, label, path, approve, show):

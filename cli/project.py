@@ -28,15 +28,15 @@ def location(root: Path, name: str) -> Path:
     path = Path(name)
     if (path.is_absolute() or path.drive or not path.parts or path.suffix.lower() not in ('.py', '.md', '.txt')
             or any(not re.fullmatch(r'[\w-]+(?:\.[\w-]+)*', p) or Path(p).is_reserved() for p in path.parts)):
-        raise ValueError('Нужен относительный путь к PY/MD/TXT без специальных компонентов')
+        raise ValueError(tr('Нужен относительный путь к PY/MD/TXT без специальных компонентов', 'Use a relative PY/MD/TXT path without special components'))
     result = root / path
     for entry in (result, *result.parents):
         if entry.is_symlink() or entry.is_junction():
-            raise ValueError('Ссылки и junction запрещены')
+            raise ValueError(tr('Ссылки и junction запрещены', 'Links and junctions are not allowed'))
     if not result.parent.is_dir():
-        raise ValueError('Родительский каталог должен существовать')
+        raise ValueError(tr('Родительский каталог должен существовать', 'The parent directory must exist'))
     if result.exists() and (not result.is_file() or result.stat().st_nlink != 1):
-        raise ValueError('Нужен обычный файл без жёстких ссылок')
+        raise ValueError(tr('Нужен обычный файл без жёстких ссылок', 'Select a regular file without hard links'))
     return result
 
 
@@ -47,14 +47,14 @@ def read_bytes(path: Path) -> bytes | None:
     except FileNotFoundError:
         return None
     if len(data) > 48000:
-        raise ValueError('Файл слишком велик')
+        raise ValueError(tr('Файл слишком велик', 'File too large'))
     return data
 
 
 def apply_file(root: Path, name: str, original: bytes | None, content: str) -> Path | None:
     path = location(root, name)
     if read_bytes(path) != original:
-        raise ValueError(f'Конфликт: {name} изменён вне агента')
+        raise ValueError(tr(f'Конфликт: {name} изменён вне агента', f'Conflict: {name} was changed outside the agent'))
     backup = None
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         temp = Path(stream.name)
@@ -68,7 +68,7 @@ def apply_file(root: Path, name: str, original: bytes | None, content: str) -> P
                 f.write(original)
             temp.chmod(stat.S_IMODE(path.stat().st_mode))
             if read_bytes(location(root, name)) != original:
-                raise ValueError('Конфликт перед заменой')
+                raise ValueError(tr('Конфликт перед заменой', 'File changed before replacement'))
             os.replace(temp, path)
     finally:
         temp.unlink(missing_ok=True)
@@ -78,7 +78,7 @@ def apply_file(root: Path, name: str, original: bytes | None, content: str) -> P
 def test_snapshot(files: list[Source], cancelled=lambda: False) -> str:
     docker = shutil.which('docker')
     if not docker:
-        raise ValueError('Для изолированного запуска требуется Docker')
+        raise ValueError(tr('Для изолированного запуска требуется Docker', 'Isolated execution requires Docker'))
     name = 'privateai-test-' + uuid4().hex
     with tempfile.TemporaryDirectory(prefix='privateai-project-') as tmp:
         Path(tmp).chmod(0o755)
@@ -108,7 +108,7 @@ def test_snapshot(files: list[Source], cancelled=lambda: False) -> str:
             deadline = time.monotonic()+30
             while True:
                 if cancelled(): raise InterruptedError('Контейнерный тест остановлен пользователем')
-                if time.monotonic() >= deadline: raise ValueError('Тесты остановлены: превышен лимит 30 с')
+                if time.monotonic() >= deadline: raise ValueError(tr('Тесты остановлены: превышен лимит 30 с', 'Tests stopped: 30-second limit exceeded'))
                 try:
                     code = proc.wait(timeout=.15)
                     break
@@ -122,7 +122,7 @@ def test_snapshot(files: list[Source], cancelled=lambda: False) -> str:
             reader.join(timeout=3)
         text = printable(output.decode('utf8', errors='replace')).replace('\r', '')
         if code in (125, 126, 127):
-            raise ValueError('Не удалось запустить контейнер: ' + text[-800:])
+            raise ValueError(tr('Не удалось запустить контейнер: ', 'Container failed to start: ') + text[-800:])
         if not code and not re.search(r'Ran [1-9]\d* tests? in ', text):
             return 'tests failed: не найдено подтверждение выполнения тестов'
         return ('tests passed: ' if code == 0 else 'tests failed: ') + text[-1300:]
@@ -130,7 +130,7 @@ def test_snapshot(files: list[Source], cancelled=lambda: False) -> str:
 
 def inspect_workspace(files: list[Source], shell: str) -> str:
     if os.name != 'nt':
-        raise ValueError('Команда доступна в Windows')
+        raise ValueError(tr('Команда доступна в Windows', 'This command requires Windows'))
     system = Path(os.environ['SystemRoot']) / 'System32'
     commands = {
         'cmd': [str(system / 'cmd.exe'), '/d', '/u', '/c', 'dir /b /s /a-d'],
@@ -146,9 +146,9 @@ def inspect_workspace(files: list[Source], shell: str) -> str:
         try:
             proc = subprocess.run(commands[shell], cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
         except subprocess.TimeoutExpired as exc:
-            raise ValueError('Истекло время ожидания листинга') from exc
+            raise ValueError(tr('Истекло время ожидания листинга', 'Directory listing timed out')) from exc
         if proc.returncode:
-            raise ValueError(f'{shell}: код завершения {proc.returncode}')
+            raise ValueError(tr(f'{shell}: код завершения {proc.returncode}', f'{shell}: exit status {proc.returncode}'))
         output = proc.stdout.decode('utf-16le' if shell == 'cmd' else 'utf-8-sig').replace(tmp + '\\', '')
         return f'{shell} exit=0: ' + printable(output)[:1300]
 
@@ -156,7 +156,7 @@ def inspect_workspace(files: list[Source], shell: str) -> str:
 def location_for_listing(root: Path, name: str) -> Path:
     path = root / name
     if not path.resolve().is_relative_to(root) or Path(name).is_absolute():
-        raise ValueError('Недопустимое имя документа')
+        raise ValueError(tr('Недопустимое имя документа', 'Invalid document name'))
     return path
 
 
@@ -167,42 +167,42 @@ class ProjectDisplay(Protocol):
 
 def workspace_root(root: Path) -> Path:
     if '..' in root.parts:
-        raise ValueError('Укажите рабочую область без родительских переходов')
+        raise ValueError(tr('Укажите рабочую область без родительских переходов', 'Select a workspace without parent path components'))
     root = root.absolute()
     if root.drive.startswith('\\\\'):
-        raise ValueError('Нужна локальная рабочая область, не сетевой путь')
+        raise ValueError(tr('Нужна локальная рабочая область, не сетевой путь', 'Select a local workspace, not a network share'))
     if root == Path(root.anchor) or root == Path.home() or not root.is_dir():
-        raise ValueError('Выберите конкретный каталог проекта')
+        raise ValueError(tr('Выберите конкретный каталог проекта', 'Select a specific project directory'))
     if os.name == 'nt':
         for key in ('SystemRoot', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData'):
             if os.environ.get(key) and root.is_relative_to(Path(os.environ[key])):
-                raise ValueError('Системный каталог запрещён')
+                raise ValueError(tr('Системный каталог запрещён', 'System directory not allowed'))
     elif any(root.is_relative_to(Path(p)) for p in ('/etc','/usr','/bin','/sbin','/boot','/dev','/proc','/sys','/var/lib','/run')):
-        raise ValueError('Системный каталог запрещён')
+        raise ValueError(tr('Системный каталог запрещён', 'System directory not allowed'))
     if any(p.is_symlink() or p.is_junction() for p in (root,*root.parents)):
-        raise ValueError('Ссылки и junction запрещены')
+        raise ValueError(tr('Ссылки и junction запрещены', 'Links and junctions are not allowed'))
     return root
 
 
 def project(client, root: Path, names: list[str], goal: str, *, approve, console: ProjectDisplay, read_only=False,
             cancelled=lambda: False, trusted=(), saved=None, save=None):
     if set(trusted) - {'inspect_workspace','run_tests'}:
-        raise ValueError('Недопустимый доверенный инструмент')
+        raise ValueError(tr('Недопустимый доверенный инструмент', 'Invalid trusted tool'))
     root = workspace_root(root)
     paths = [location(root, n) for n in names]
     if len(set(paths)) != len(paths) or not 1 <= len(paths) <= 12:
-        raise ValueError('Выберите 1–12 различных файлов')
+        raise ValueError(tr('Выберите 1–12 различных файлов', 'Select 1–12 distinct files'))
     originals = [read_bytes(p) for p in paths]
     turn = ProjectTurn(goal=goal, files=[Source(name=p.relative_to(root).as_posix(), content=(raw or b'').decode('utf8'))
                                         for p, raw in zip(paths, originals)], results=[])
     if sum(len(f.content) for f in turn.files) > 24000:
-        raise ValueError('Суммарный лимит — 24000 символов')
+        raise ValueError(tr('Суммарный лимит — 24000 символов', 'Total limit: 24000 characters'))
     state = {'workspace': str(root), 'names': names, 'goal': goal, 'server': str(client.base_url),
              'hashes': fingerprints(originals), 'results': [], 'done': False, 'read_only':read_only}
     if saved is not None:
-        if saved['done']: raise ValueError('Задача уже завершена')
+        if saved['done']: raise ValueError(tr('Задача уже завершена', 'Task already completed'))
         if any(state[k] != saved[k] for k in ('workspace','names','goal','server')):
-            raise ValueError('Файлы или параметры изменились. Проверьте diff и начните новую задачу')
+            raise ValueError(tr('Файлы или параметры изменились. Проверьте diff и начните новую задачу', 'Files or settings changed. Review the diff and start a new task'))
         # The process may have exited between the atomic file replacement and its receipt.
         pending = saved.get('pending_write')
         if pending and state['hashes'] != saved['hashes']:
@@ -212,7 +212,7 @@ def project(client, root: Path, names: list[str], goal: str, *, approve, console
             if state['hashes'] == expected:
                 saved = {**saved, 'hashes': expected, 'results': [*saved['results'], 'staged: ' + turn.files[index].name]}
         if state['hashes'] != saved['hashes']:
-            raise ValueError('Файлы или параметры изменились. Проверьте diff и начните новую задачу')
+            raise ValueError(tr('Файлы или параметры изменились. Проверьте diff и начните новую задачу', 'Files or settings changed. Review the diff and start a new task'))
         # Old checkpoints did not record the original permission mode. Resume those read-only.
         read_only = read_only or saved.get('read_only', True)
         state = {**saved, 'read_only':read_only}; turn.results = list(state['results'])
@@ -245,7 +245,7 @@ def project(client, root: Path, names: list[str], goal: str, *, approve, console
         if cancelled(): return
         fingerprint = (action.model_dump_json(), tuple(f.content for f in turn.files))
         if fingerprint in seen:
-            raise ValueError('Повтор шага без изменения проекта')
+            raise ValueError(tr('Повтор шага без изменения проекта', 'Repeated step without project changes'))
         seen.add(fingerprint)
         console.rule(f'{number}/12 · {action.tool} · {time.monotonic()-started:.1f} s')
         if isinstance(action, Finish):
@@ -266,13 +266,13 @@ def project(client, root: Path, names: list[str], goal: str, *, approve, console
             console.print(observation, markup=False)
         elif isinstance(action, WriteFile):
             if read_only or action.file > len(paths):
-                raise ValueError('Запись не разрешена')
+                raise ValueError(tr('Запись не разрешена', 'Writing is not allowed'))
             i = action.file - 1
             source = turn.files[i]
             if action.content == source.content and originals[i] is not None:
-                raise ValueError('Пустая правка')
+                raise ValueError(tr('Пустая правка', 'Empty edit'))
             if sum(len(f.content) for f in turn.files) - len(source.content) + len(action.content) > 24000:
-                raise ValueError('Правка превышает бюджет проекта')
+                raise ValueError(tr('Правка превышает бюджет проекта', 'Edit exceeds the project size limit'))
             diff = difflib.unified_diff(source.content.splitlines(), action.content.splitlines(), fromfile=source.name,
                                         tofile=source.name, lineterm='')
             console.print(Syntax(printable('\n'.join(diff)), 'diff', word_wrap=True))
@@ -290,4 +290,4 @@ def project(client, root: Path, names: list[str], goal: str, *, approve, console
         turn.results.append(observation)
         state.update(hashes=fingerprints(originals), results=list(turn.results))
         if save: save(state)
-    raise ValueError('Исчерпан лимит 12 шагов')
+    raise ValueError(tr('Исчерпан лимит 12 шагов', 'Reached the 12-step limit'))

@@ -88,4 +88,5 @@
     <string name="regenerate">Try another answer</string>
     <string name="regenerate_notice">Send the last question separately, without the previous messages? The original conversation will remain in history.</string>
     <string name="copy_code">Copy code</string>
+    <string name="empty_chat">No messages yet. Ask a question or attach a document to preview it.</string>
 </resources>

@@ -231,7 +231,7 @@ class Workspace(App):
         name, _, argument = value.partition(' ')
         if name == '/stop': self.action_stop(); return
         if name == '/exit': self.exit(); return
-        if self.busy: self.status(tr('Сначала остановите текущий запрос', 'Stop the current request first')); return
+        if self.busy and name != '/status': self.status(tr('Сначала остановите текущий запрос', 'Stop the current request first')); return
         if name == '/new': await self.action_new_chat()
         elif name in ('/agent', '/computer'):
             if name == '/computer' and (argument.strip() or sys.platform != 'win32'):
@@ -315,7 +315,9 @@ class Workspace(App):
             try:
                 if name == '/status':
                     s = (await self.client.get('/api/status')).raise_for_status().json()
-                    self.status(tr(f"{s['inference']} · активно: {s['active']} · очередь: {s['queued']}", f"{s['inference']} · active: {s['active']} · queued: {s['queued']}"))
+                    summary = tr(f"{s['inference']} · активно: {s['active']} · очередь: {s['queued']}", f"{s['inference']} · active: {s['active']} · queued: {s['queued']}")
+                    positions = ', '.join(str(n) for n in s.get('positions', []))
+                    self.status(summary + (tr(' · ваши позиции: ', ' · your positions: ') + positions if positions else ''))
                 else:
                     rows = (await self.client.get('/v1/models')).raise_for_status().json()['data']
                     models = [r['id'] for r in rows]

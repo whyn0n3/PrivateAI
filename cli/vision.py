@@ -11,9 +11,9 @@ from cli.language import text as tr
 
 def prepare(path: Path) -> bytes:
     if not path.is_file() or path.stat().st_size > 16 * 1024 * 1024:
-        raise ValueError('Выберите PNG/JPEG до 16 МиБ')
+        raise ValueError(tr('Выберите PNG/JPEG до 16 МиБ', 'Select a PNG/JPEG up to 16 MiB'))
     with Image.open(path, formats=['PNG','JPEG']) as source:
-        if source.width * source.height > 24000000: raise ValueError('Изображение слишком велико')
+        if source.width * source.height > 24000000: raise ValueError(tr('Изображение слишком велико', 'Image too large'))
         image = ImageOps.exif_transpose(source).convert('RGB')
     image.thumbnail((1280,1280))
     while True:
@@ -43,7 +43,7 @@ def analyze(client, path, question):
 
 def recognize(path: Path, words=False) -> str:
     if os.name != 'nt':
-        raise ValueError('Для локального OCR требуется Windows 10/11')
+        raise ValueError(tr('Для локального OCR требуется Windows 10/11', 'Local OCR requires Windows 10/11'))
     with tempfile.TemporaryDirectory() as directory:
         image = Path(directory) / 'input.jpg'
         image.write_bytes(prepare(path))
@@ -60,5 +60,5 @@ def recognize(path: Path, words=False) -> str:
             result = subprocess.run(command,
                                     capture_output=True, timeout=30, check=True)
         except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
-            raise ValueError('Не удалось распознать текст. Проверьте языковой пакет OCR Windows.') from exc
+            raise ValueError(tr('Не удалось распознать текст. Проверьте языковой пакет OCR Windows.', 'Recognition failed. Check the Windows OCR language pack.')) from exc
         return result.stdout.decode('utf-8-sig').strip()
