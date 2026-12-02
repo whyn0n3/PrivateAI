@@ -16,20 +16,20 @@ PrivateAI соединяет Windows-терминал и Android с вашим �
 
 ### PrivateAI Obsidian · кандидат beta.2
 
-[Описание обновления](docs/releases/v0.1.0-beta.2.md) · [Дизайн-система](DESIGN_SYSTEM.md) · [Черновой PR](https://github.com/whyn0n3/PrivateAI/pull/2)
+[Описание обновления](docs/releases/v0.1.0-beta.2.md) · [Дизайн-система](DESIGN_SYSTEM.md) · [PR №2](https://github.com/whyn0n3/PrivateAI/pull/2)
 
 | Интерфейс | До | После |
 |---|---|---|
-| Android | [Исходный чат](docs/screenshots/redesign/android-before.png) | [Диалог и редактор](docs/screenshots/redesign/android-after.png) |
+| Android | [Исходный чат](docs/screenshots/redesign/android-before.png) | [Новый диалог](docs/screenshots/redesign/android-new.png) · [Ответ и редактор](docs/screenshots/redesign/android-after.png) |
 | Терминал | [Исходная компоновка](docs/screenshots/redesign/tui-before.svg) | [Рабочее пространство](docs/screenshots/redesign/tui-after.svg) |
-| Веб-консоль | [Единая страница](docs/screenshots/redesign/admin-before.png) | [Обзор сервера](docs/screenshots/redesign/admin-after.png) |
+| Веб-консоль | [Единая страница](docs/screenshots/redesign/admin-before.png) | [Обзор сервера](docs/screenshots/redesign/admin-after.png) · [Светлая тема при 390 px](docs/screenshots/redesign/admin-mobile.png) |
 | Computer Use | [Исходная панель](docs/screenshots/redesign/computer-before.png) | [Компактная панель](docs/screenshots/redesign/computer-after.png) · [Центр управления](docs/screenshots/redesign/computer-center.png) |
 
 <img src="docs/screenshots/redesign/android-after.png" height="300" alt="Чат на Android с явно обозначенным Mock-ответом"> <img src="docs/screenshots/redesign/computer-after.png" width="360" alt="Компактная панель на синтетическом Windows-маршруте">
 
 <details><summary>Анимации веб-консоли — открыть демонстрации</summary>
 
-Кадры сняты в Edge на локальном тестовом API. Первая запись показывает открытие палитры с клавиатуры, вторая — диалог создания аккаунта. Записи замедлены, чтобы был виден переход.
+Кадры сняты в Edge на локальном тестовом API после финальной полировки. Первая запись показывает переход от обзора к палитре команд, вторая — открытие формы на странице пользователей. Записи замедлены, чтобы был виден переход.
 
 ![Открытие палитры команд](docs/screenshots/redesign/command-palette.gif)
 ![Открытие формы создания аккаунта](docs/screenshots/redesign/create-account.gif)

@@ -108,6 +108,8 @@ def run(serial, vision=False, update_apk=None, screenshot=None, upgrade_apk=None
             tap(find('Анимации:')); find('Анимации:'); tap(find('Готово'))
             tap(find('Новый'))
             find('Пока нет сообщений')
+            if screenshot:
+                Path(screenshot).with_name('android-new.png').write_bytes(adb('exec-out','screencap','-p'))
             adb('reverse','--remove',f'tcp:{port}')
             fill(0, 'RetryFixture'); tap(find('Отправить')); tap(find('Вернуть вопрос в черновик'))
             assert find(edit=0).get('text') == 'RetryFixture'

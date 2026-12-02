@@ -33,7 +33,12 @@ function drawTelemetry(data) {
   byId('curve').setAttribute('points',samples.map(s => `${(s.time-start)*600/span},${89-s.cpu*.88}`).join(' '));
   slider.oninput = () => { const s = samples[Number(slider.value)]; byId('point').textContent = s ? `${new Date(s.time*1000).toLocaleTimeString()} · CPU ${s.cpu}%` : ''; };
   slider.oninput();
-  byId('overview-cpu').textContent = last ? `CPU ${last.cpu}% · RAM ${last.ram}%` : 'Нет измерений';
+  for (const key of ['cpu','ram']) {
+    const value = last?.[key], meter = byId(`${key}-meter`);
+    meter.hidden = !Number.isFinite(value);
+    byId(`${key}-reading`).textContent = meter.hidden ? 'Нет измерения' : `${value}%`;
+    if (!meter.hidden) meter.value = value;
+  }
   byId('overview-curve').setAttribute('points',byId('curve').getAttribute('points'));
   const chart = byId('overview-curve').ownerSVGElement;
   chart.classList.toggle('no-history',samples.length < 2);

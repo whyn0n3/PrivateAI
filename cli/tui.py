@@ -11,6 +11,7 @@ from textual.events import Key
 from cli.language import text as tr
 
 import httpx
+from rich.text import Text
 from textual import on, work
 from textual.app import App, ComposeResult, SystemCommand
 from textual.suggester import SuggestFromList
@@ -55,17 +56,17 @@ class Workspace(App):
     TITLE = 'PrivateAI'
     CSS = '''
     Screen { background: $background; }
-    #brand { height: 3; padding: 1 2 0 2; color: $text; text-style: bold; }
+    #brand { height: 3; padding: 0 2; content-align: left middle; color: $text; border-bottom: solid $panel; }
     #sidebar { width: 25%; min-width: 20; max-width: 32; background: $panel; padding: 1 2; }
     #sidebar Label { color: $text-muted; }
     #chats { background: transparent; }
     #body { padding: 0 2; }
     #timeline { height: 1fr; }
     #status { height: auto; max-height: 3; color: $text-muted; padding: 0 1; }
-    #draft { background: $panel; border: none; border-left: thick $accent; padding: 1; height: 3; }
+    #draft { background: $panel; border: none; border-left: tall $accent; padding: 1; height: 3; }
     #welcome { height: auto; padding: 2 1; color: $text-muted; }
     #thinking { height: 1; color: $accent; }
-    .turn { padding: 1 2; margin: 1 0 1 4; background: $panel; border-left: thick $accent; }
+    .turn { padding: 0 1; margin: 1 0 1 0; color: $text; }
     .reply { padding: 0 1; margin-bottom: 1; }
     '''
     BINDINGS = [('ctrl+n', 'new_chat', tr('Новый', 'New')), ('ctrl+s', 'stop', tr('Стоп', 'Stop')),
@@ -110,7 +111,7 @@ class Workspace(App):
             yield SystemCommand(title, name, lambda cmd=name: self.command(cmd))
 
     def compose(self) -> ComposeResult:
-        yield Static('◈  PrivateAI   /   Workspace', id='brand')
+        yield Static('[b]◈  PrivateAI[/b]   /   ' + tr('Диалог','Conversation'), id='brand')
         with Horizontal():
             with Vertical(id='sidebar'):
                 yield Label(tr('История диалогов', 'Conversations'))
@@ -204,7 +205,10 @@ class Workspace(App):
     def bubble(self, role: str, text: str):
         if role == 'assistant':
             return Markdown(text, classes='reply', open_links=False)
-        return Static(text, classes='turn', markup=False)
+        message = Text(tr('Вы','You') + '\n', style='')
+        message.stylize('bold', 0, len(message)-1)
+        message.append(text)
+        return Static(message, classes='turn', markup=False)
 
     @on(Input.Submitted)
     async def submit(self, event: Input.Submitted):

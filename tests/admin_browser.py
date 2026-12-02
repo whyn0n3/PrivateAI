@@ -117,8 +117,13 @@ def run():
                 page.get_by_label('Анимации', exact=True).select_option('disabled')
                 assert page.locator('html').get_attribute('data-motion') == 'disabled'
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                if media:
+                    page.get_by_role('link',name='Обзор',exact=True).click()
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                    page.screenshot(path=Path(media)/'admin-mobile.png',animations='disabled')
+                    page.get_by_role('link',name='Пользователи').click()
                 page.get_by_role('button', name='Создать приглашение').click()
-                expect(page.locator('output')).to_be_visible()
+                expect(page.locator('#code')).to_be_visible()
                 page.get_by_label('Поиск пользователей').fill('demo-user')
                 page.get_by_role('button', name='Доступ',exact=True).click()
                 page.once('dialog', lambda dialog: dialog.accept('demo-user'))

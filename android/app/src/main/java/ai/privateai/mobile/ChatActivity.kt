@@ -6,6 +6,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -323,13 +326,16 @@ private fun Screen(vm: ChatState) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal=16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
                 if (vm.online) IconButton(onClick={vm.refresh(); scope.launch {drawer.open()}},enabled=!vm.busy) { NavGlyph(Glyph.History,stringResource(R.string.history)) }
-                Text("PrivateAI",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
+                Column(Modifier.weight(1f).padding(horizontal=4.dp)) {
+                    Text("PrivateAI",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+                    Text(vm.notice, style=MaterialTheme.typography.labelSmall, color=if(vm.failed) colors.error else colors.onSurfaceVariant,
+                        modifier=Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                }
                 if (vm.online) {
                     IconButton(onClick={vm.newChat()},enabled=!vm.busy) {NavGlyph(Glyph.Plus,stringResource(R.string.new_action))}
                     IconButton(onClick={settings=true},enabled=!vm.busy) {NavGlyph(Glyph.Settings,stringResource(R.string.settings))}
                 }
             }
-            Text(vm.notice, style=MaterialTheme.typography.labelMedium, color = if(vm.failed) colors.error else colors.onSurfaceVariant, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             AnimatedVisibility(vm.busy && vm.motion == 0, enter=fadeIn(tween(if (vm.motion == 0) 160 else 0)),
                 exit=fadeOut(tween(if (vm.motion == 0) 80 else 0))) { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             if (vm.busy && vm.motion != 0) Text(stringResource(R.string.working))
@@ -346,9 +352,10 @@ private fun Screen(vm: ChatState) {
                     val list = rememberLazyListState()
                     if (vm.lines.isEmpty()) {
                         Column(Modifier.fillMaxWidth().weight(1f),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-                            Image(painterResource(R.drawable.brand_foreground),null,Modifier.size(84.dp))
-                            Text(stringResource(R.string.new_conversation),style=MaterialTheme.typography.headlineMedium)
-                            Text(stringResource(R.string.empty_chat),color=colors.onSurfaceVariant)
+                            Surface(shape=RoundedCornerShape(16.dp),color=colors.surfaceVariant) {Image(painterResource(R.drawable.brand_foreground),null,Modifier.size(56.dp))}
+                            Spacer(Modifier.height(16.dp))
+                            Text(stringResource(R.string.new_conversation),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Medium,textAlign=TextAlign.Center)
+                            Text(stringResource(R.string.empty_chat),Modifier.widthIn(max=300.dp).padding(top=6.dp),color=colors.onSurfaceVariant,style=MaterialTheme.typography.bodyMedium,textAlign=TextAlign.Center)
                         }
                     }
                     val scrolling = rememberCoroutineScope()
@@ -360,23 +367,23 @@ private fun Screen(vm: ChatState) {
                             Text("PrivateAI",style=MaterialTheme.typography.labelLarge,color=colors.primary)
                             if (line.text.isNotEmpty()) SelectionContainer {MessageBody(line.text)}
                             else Text(stringResource(if(vm.busy && line === vm.lines.lastOrNull()) R.string.working else R.string.interrupted),color=colors.onSurfaceVariant)
+                            if (line === vm.lines.lastOrNull() && !vm.busy && vm.chat != null && !vm.offline && vm.retryDraft == null) {
+                                TextButton(onClick={regenerate=true},colors=ButtonDefaults.textButtonColors(contentColor=colors.onSurfaceVariant)) {Text(stringResource(R.string.regenerate),style=MaterialTheme.typography.labelMedium)}
+                            }
                         }
                     } }
                     if (list.canScrollForward) TextButton(onClick = { scrolling.launch {
                         if (vm.motion == 0) list.animateScrollToItem(vm.lines.lastIndex) else list.scrollToItem(vm.lines.lastIndex)
                     } }) { Text(stringResource(R.string.latest_message)) }
-                    if (!vm.busy && vm.chat != null && vm.lines.lastOrNull()?.role == "assistant" && !vm.offline && vm.retryDraft == null) {
-                        TextButton(onClick = { regenerate = true }) { Text(stringResource(R.string.regenerate)) }
-                    }
                     if (!vm.busy && vm.retryDraft != null && draft.isEmpty()) TextButton(onClick = { draft = vm.takeRetryDraft() }) {
                         Image(painterResource(R.drawable.interrupted_reply),contentDescription=null,modifier=Modifier.size(20.dp))
                         Text(stringResource(R.string.restore_draft))
                     }
-                    Surface(color=colors.surface,shape=RoundedCornerShape(24.dp),modifier=Modifier.fillMaxWidth().padding(bottom=8.dp)) { Column(Modifier.padding(6.dp)) {
+                    Surface(color=colors.surface,shape=RoundedCornerShape(22.dp),border=BorderStroke(1.dp,colors.outlineVariant),modifier=Modifier.fillMaxWidth().padding(bottom=8.dp)) { Column(Modifier.padding(horizontal=6.dp,vertical=2.dp)) {
                         TextField(draft,{draft=it},modifier=Modifier.fillMaxWidth(),placeholder={Text(stringResource(R.string.message))},maxLines=5,colors=TextFieldDefaults.colors(focusedContainerColor=Color.Transparent,unfocusedContainerColor=Color.Transparent,focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent))
                         Row(verticalAlignment=Alignment.CenterVertically) {
                         IconButton(onClick={attachments=true},enabled=!vm.busy) { NavGlyph(Glyph.Plus,stringResource(R.string.attachments)) }
-                        TextButton(onClick={settings=true},modifier=Modifier.weight(1f),enabled=!vm.busy) {Text((if(vm.codeMode) "Code" else "Chat") + " · " + vm.model.ifBlank { stringResource(R.string.model) },maxLines=1)}
+                        Box(Modifier.weight(1f)) { TextButton(onClick={settings=true},enabled=!vm.busy,colors=ButtonDefaults.textButtonColors(contentColor=colors.onSurfaceVariant)) {Text((if(vm.codeMode) "Code" else "Chat") + " · " + vm.model.ifBlank { stringResource(R.string.model) },maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.labelMedium)} }
                         if (vm.busy) OutlinedButton(onClick = vm::stop) { Text(stringResource(R.string.stop)) } else FilledIconButton(onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             if (vm.attachment != null || vm.image != null) preview = true else { vm.send(draft.trim()); draft = "" }

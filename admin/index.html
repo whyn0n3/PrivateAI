@@ -5,7 +5,13 @@
 <section id="overview" hidden><nav id="navigation" aria-label="Разделы консоли"><small>РАБОЧАЯ ОБЛАСТЬ</small>
 <a href="#dashboard">Обзор</a><a href="#accounts">Пользователи</a><a href="#models">Модели</a><a href="#monitor">Мониторинг</a><a href="#queue">Очередь</a><a href="#keys">API-ключи</a><a href="#logs">Журнал</a><a href="#backups">Резервные копии</a></nav>
 <div class="workspace"><div class="row tools"><small>OBSIDIAN / CONSOLE</small><button id="open-commands" aria-haspopup="dialog">Команды · Ctrl+K</button><button id="refresh">Обновить</button><button id="logout">Выйти</button></div>
-<section id="dashboard" class="page"><h1 tabindex="-1">Обзор сервера</h1><p>Состояние сервиса и нагрузка в момент последнего обновления.</p><div class="metrics"><article><label>Движок</label><strong id="mode">—</strong></article><article><label>Генерации</label><strong id="active">—</strong></article><article><label>В очереди</label><strong id="queued">—</strong></article></div><h2>Нагрузка системы</h2><p id="overview-cpu">Нет измерений</p><svg viewBox="0 0 600 90" width="100%" height="90" role="img" aria-label="История загрузки CPU"><polyline id="overview-curve" fill="none" stroke="currentColor" stroke-width="2"/></svg><a href="#monitor">Открыть мониторинг →</a><p id="request-counts">Нет данных о запросах</p></section>
+<section id="dashboard" class="page"><h1 tabindex="-1">Обзор сервера</h1><p>Состояние на момент последнего обновления.</p>
+<div class="metrics"><article><label>Движок</label><strong id="mode">—</strong></article><article><label>Генерации</label><strong id="active">—</strong></article><article><label>В очереди</label><strong id="queued">—</strong></article></div>
+<section class="load-panel"><div class="load-title"><h2>Нагрузка системы</h2><a href="#monitor">Мониторинг →</a></div>
+<div class="load-readings"><label>Процессор <output id="cpu-reading">—</output><meter id="cpu-meter" min="0" max="100" hidden></meter></label>
+<label>Память <output id="ram-reading">—</output><meter id="ram-meter" min="0" max="100" hidden></meter></label></div>
+<svg viewBox="0 0 600 90" width="100%" height="90" role="img" aria-label="История загрузки CPU"><polyline id="overview-curve" fill="none" stroke="currentColor" stroke-width="2"/></svg></section>
+<p id="request-counts">Нет данных о запросах</p></section>
 <section id="models" class="page" hidden><h1 tabindex="-1">Модели</h1>
 <p id="residency">Состояние модели неизвестно</p>
 <button id="model-admission" disabled>Приём генераций</button>
