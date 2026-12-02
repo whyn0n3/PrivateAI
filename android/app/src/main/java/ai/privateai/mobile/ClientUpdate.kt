@@ -14,7 +14,7 @@ data class MobileRelease(val version: String, val notes: String, val bytes: Long
     companion object {
         fun parse(json: JSONObject): MobileRelease {
             val version = json.getString("version"); val apk = json.getJSONObject("android")
-            require(Regex("(0|[1-9][0-9]{0,3})(\\.(0|[1-9][0-9]{0,3})){2}").matches(version))
+            require(version == "0.1.0-beta.1" || Regex("(0|[1-9][0-9]{0,2})(\\.(0|[1-9][0-9]{0,2})){2}").matches(version))
             val size=apk.getLong("size"); val hash=apk.getString("sha256")
             require(size in 1..536870912L && Regex("[a-f0-9]{64}").matches(hash))
             return MobileRelease(version,json.getString("changelog").take(32768),size,hash)

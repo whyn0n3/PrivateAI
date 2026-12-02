@@ -9,6 +9,7 @@ from cli.update import update
 from server.app import app
 from server.store import database,digest
 from shared.release import NAMES
+from shared.version import BETA, version_key
 
 
 def test_private_distribution(tmp_path,monkeypatch):
@@ -18,9 +19,10 @@ def test_private_distribution(tmp_path,monkeypatch):
     for platform,name in NAMES.items():
         data=platform.encode(); (folder/name).write_bytes(data); sums.append(hashlib.sha256(data).hexdigest()+'  '+name)
     (folder/'SHA256SUMS').write_text('\n'.join(sums))
-    subprocess.run([sys.executable,'build-scripts/stage-release.py','0.1.1',str(folder),str(destination)],check=True)
     def publish(version):
         return subprocess.run([sys.executable,'build-scripts/stage-release.py',version,str(folder),str(destination)], capture_output=True)
+    assert version_key(BETA) < version_key('0.1.0') < version_key('0.1.1')
+    assert publish(BETA).returncode == 0 and publish('0.1.1').returncode == 0
     pointer = destination/'current.json'
     pointer.unlink()  # interrupted between installing the directory and switching the pointer
     assert publish('0.1.1').returncode == 0

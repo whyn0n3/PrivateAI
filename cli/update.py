@@ -9,8 +9,7 @@ from shared.release import NAMES, VERSION, Release
 from cli.language import text as tr
 
 
-def version_tuple(value):
-    return tuple(int(n) for n in value.split('.'))
+from shared.version import version_key
 
 
 def update(client, *, confirm, show):
@@ -18,7 +17,7 @@ def update(client, *, confirm, show):
     if response.status_code == 404: show(tr('Для этого сервера нет опубликованного выпуска.','No release published on this server.')); return
     release = Release.model_validate_json(response.raise_for_status().content)
     show(tr(f'Установлено: {VERSION}. Доступно: {release.version}', f'Installed: {VERSION}. Available: {release.version}') + '\n' + release.changelog)
-    if version_tuple(release.version) <= version_tuple(VERSION): return
+    if version_key(release.version) <= version_key(VERSION): return
     if os.name != 'nt' or not getattr(sys,'frozen',False):
         show(tr('Автоматическая замена доступна для подписанного Windows EXE.','Automatic replacement requires a signed Windows EXE.')); return
     if not confirm(tr(f'Загрузить {release.windows.size} байт и обновить после выхода?', f'Download {release.windows.size} bytes and update after exit?')): return

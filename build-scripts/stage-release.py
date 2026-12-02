@@ -9,11 +9,14 @@ import shutil
 import tempfile
 from contextlib import closing
 import sqlite3
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from shared.version import version_key
 
 
 def stage(version, source, root):
-    if not re.fullmatch(r'(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){2}',version):
-        raise ValueError('Требуется версия X.Y.Z')
+    key = version_key(version)
     root.mkdir(parents=True,exist_ok=True)
     target=root/version
     sums={}
@@ -42,7 +45,7 @@ def stage(version, source, root):
             current = root/'current.json'
             if current.exists():
                 published = json.loads(current.read_bytes())['version']
-                if tuple(map(int,published.split('.'))) > tuple(map(int,version.split('.'))):
+                if version_key(published) > key:
                     raise ValueError('Более новый выпуск уже опубликован')
                 if published == version and current.read_bytes() != raw:
                     raise FileExistsError('Манифест опубликованной версии отличается')

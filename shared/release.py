@@ -2,10 +2,10 @@ from typing import Literal
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
+from shared.version import VERSION_PATTERN
 
 _build_version = Path(__file__).with_name('release-version.txt')
 VERSION = _build_version.read_text('ascii').strip() if _build_version.exists() else '0.1.0'
-VERSION_PATTERN = r'^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$'
 
 
 class Artifact(BaseModel):
