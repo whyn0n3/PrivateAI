@@ -34,6 +34,11 @@ class FailureLog:
             raise
         finally:
             stream_error = scope.get('state', {}).get('stream_interrupted', False)
+            if status is not None:
+                counts = scope['app'].state.request_counts
+                counts['total'] += 1
+                counts['failed'] += int(status >= 400 or stream_error)
+                counts['stream_errors'] += int(stream_error)
             if status is not None and (status >= 400 or stream_error):
                 # scope['route'].path is the registered template, never the requested path.
                 route = getattr(scope.get('route'), 'path', None) or '(unmatched)'
@@ -49,3 +54,10 @@ async def errors(request: Request, token: Token):
     with database() as db:
         administrator(db, token)
     return {'errors': list(request.app.state.failures)}
+
+
+@router.get('/api/admin/requests')
+async def request_counts(request: Request, token: Token):
+    with database() as db:
+        administrator(db, token)
+    return dict(request.app.state.request_counts)

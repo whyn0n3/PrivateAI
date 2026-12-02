@@ -38,7 +38,8 @@ function render() {
 async function refresh() {
   notice('Загрузка…');
   try {
-    const [users, status, hardware, system, failures, model] = await Promise.all([api('/api/admin/users'), api('/api/status'), api('/api/admin/gpu'), api('/api/admin/system'), api('/api/admin/errors'), api('/api/admin/model')]);
+    const [users, status, hardware, system, failures, model, counts] = await Promise.all([api('/api/admin/users'), api('/api/status'), api('/api/admin/gpu'), api('/api/admin/system'), api('/api/admin/errors'), api('/api/admin/model'), api('/api/admin/requests')]);
+    byId('request-counts').textContent = `С запуска API · запросов: ${counts.total} · с ошибкой: ${counts.failed} · из них обрывов SSE: ${counts.stream_errors} · аккаунтов: ${users.length}`;
     const states = {mock:'тестовый движок', loaded:'загружена', sleeping:'выгружена до следующего запроса', unknown:'нет измерения'};
     byId('residency').textContent = `${model.model} · ${states[model.residency] || states.unknown}`;
     const list = byId('errors');
@@ -58,6 +59,7 @@ async function refresh() {
     notice('Данные обновлены');
   } catch (error) {
     accounts = []; render();
+    byId('request-counts').textContent = 'Нет данных о запросах';
     byId('errors').replaceChildren();
     byId('residency').textContent = 'Состояние модели неизвестно';
     drawTelemetry([]);
@@ -80,6 +82,36 @@ byId('login').onsubmit = async event => {
 };
 byId('filter').oninput = render;
 byId('refresh').onclick = () => refresh().catch(() => {});
+const sections = [ ['Обновить обзор','refresh'], ['Поиск пользователей','filter'], ['Ошибки HTTP','errors'],
+  ['Резервная копия','backup'], ['Процессор, память и диск','telemetry'] ];
+function renderCommands() {
+  const list = byId('command-list'); list.replaceChildren();
+  const query = byId('command-search').value.trim().toLowerCase();
+  for (const [label, id] of sections.filter(([label]) => label.toLowerCase().includes(query))) {
+    const button = document.createElement('button'); button.textContent = label;
+    button.onclick = () => {
+      byId('commands').close();
+      const target = byId(id), details = target.closest('details');
+      if (details) { details.open = true; details.querySelector('summary').focus(); }
+      else { target.focus(); if (id === 'refresh') target.click(); }
+    };
+    const item = document.createElement('li'); item.append(button); list.append(item);
+  }
+  if (!list.children.length) list.textContent = 'Команд не найдено';
+}
+byId('open-commands').onclick = () => {
+  byId('command-search').value = ''; renderCommands(); byId('commands').showModal(); byId('command-search').focus();
+};
+byId('command-search').oninput = renderCommands;
+byId('command-search').onkeydown = event => {
+  if (event.key === 'Enter') { event.preventDefault(); byId('command-list').querySelector('button')?.click(); }
+};
+byId('close-commands').onclick = () => byId('commands').close();
+document.addEventListener('keydown', event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !byId('overview').hidden && !document.querySelector('dialog[open]')) {
+    event.preventDefault(); byId('open-commands').click();
+  }
+});
 async function refreshBackup() {
   const output = byId('backup-status');
   output.textContent = 'Загрузка…';

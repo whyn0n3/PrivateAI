@@ -86,6 +86,7 @@ async def lifespan(app: FastAPI):
     app.state.queue = GenerationQueue(account_limit=account_limit, authorize=authorize_generation)
     app.state.attempts = deque()
     app.state.failures = deque(maxlen=100)
+    app.state.request_counts = {'total':0, 'failed':0, 'stream_errors':0}
     app.state.password_slots = asyncio.Semaphore(2)
     app.state.dummy_hash = passwords.hash(new_token())
     try:
