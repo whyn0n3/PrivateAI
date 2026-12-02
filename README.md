@@ -1,4 +1,5 @@
 # PrivateAI
+Для выделенного GPU-хоста подготовлен [установщик Ubuntu](docs/SERVER_SETUP.md); применение на арендованной A5000 ещё предстоит проверить. [Черновой PR и проверки GitHub Actions](https://github.com/whyn0n3/PrivateAI/pull/1).
 
 **Новые клиенты:** [Android APK и подключение](docs/ANDROID_BUILD.md) · [редактирование проектов и тесты](docs/AGENT_GUIDE.md) · [локальная панель Computer Use](docs/COMPUTER_USE.md). [Снимок Android-чата на эмуляторе](docs/screenshots/android-chat.png).
 

@@ -1,5 +1,7 @@
 name: PrivateAI API and terminal
 on:
+  push:
+    tags: ['v[0-9]*']
   pull_request:
     paths: ['server/**', 'shared/**', 'cli/**', 'tests/**', 'admin/**', 'android/**', 'design/**', 'deploy/**', '.dockerignore', '.github/workflows/python.yml']
   workflow_dispatch:
@@ -20,6 +22,10 @@ jobs:
       - run: python -m pip install -r server/requirements.txt -r cli/requirements.txt pytest==9.2.0
       - run: python -m pip check
       - run: python -m pytest -q
+      - run: python -m pip install pip-audit==2.10.1 && python -m pip_audit -r server/requirements.txt
+      - run: node --check admin/console.js
+      - run: docker build -f server/Dockerfile -t privateai-ci .
+      - run: docker run --rm --network none privateai-ci python -c "from server.app import app; assert app.title.startswith('PrivateAI')"
       - run: docker compose -f deploy/docker-compose.yml config --quiet
         env:
           PRIVATEAI_DOMAIN: privateai.invalid
@@ -67,3 +73,29 @@ jobs:
           name: PrivateAI-Windows-x64
           path: dist/
           retention-days: 5
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    needs: [test, android, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require a version tag on the main history
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git merge-base --is-ancestor HEAD origin/main
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Verify both archives and stage a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd artifacts/PrivateAI-Windows-x64 && sha256sum -c SHA256SUMS)
+          (cd artifacts/PrivateAI-Android-debug && sha256sum -c SHA256SUMS)
+          cat artifacts/{PrivateAI-Windows-x64,PrivateAI-Android-debug}/SHA256SUMS > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --notes-file CHANGELOG.md \
+            artifacts/PrivateAI-Windows-x64/*.exe artifacts/PrivateAI-Android-debug/*.apk SHA256SUMS

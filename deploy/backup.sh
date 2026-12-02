@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 name="backup-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
-docker compose exec -T api python -m server.backup "/data/${PRIVATEAI_DB_FILENAME:-privateai.sqlite3}" "/data/$name"
+docker compose exec -T api sh -ec 'python -m server.backup "$PRIVATEAI_DB" "$1"' sh "/data/$name"
 umask 077
 mkdir -p backups
 # cp to a fresh directory so a failed transfer is never mistaken for a complete snapshot.

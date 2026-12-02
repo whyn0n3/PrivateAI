@@ -1,0 +1,11 @@
+services:
+  engine:
+    image: ghcr.io/ggml-org/llama.cpp@sha256:748b8561f64c23e7314af553d51d072831822e4856c75abac3647e5988fdb366
+    restart: unless-stopped
+    gpus: all
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ['/tmp:size=256m,mode=1777']
+    volumes: ['/srv/privateai/models:/models:ro']
+    command: ['-m','/models/qwen.gguf','--alias','chat','--host','0.0.0.0','--port','8080','-c','4096','-np','1','-ngl','99','--jinja']

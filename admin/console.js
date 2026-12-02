@@ -1,5 +1,17 @@
 const byId = id => document.getElementById(id);
 let token = '', accounts = [], ownId, selected;
+let samples = [];
+const gib = bytes => (bytes / 2 ** 30).toFixed(1);
+function drawTelemetry(data) {
+  samples = data;
+  const last = samples.at(-1);
+  byId('system').textContent = last ? `CPU ${last.cpu}% · RAM ${last.ram}% (${gib(last.ram_available)} ГиБ доступно) · диск ${gib(last.disk_free)} / ${gib(last.disk_total)} ГиБ свободно` : 'Нет измерения';
+  const slider = byId('sample'); slider.max = Math.max(0, samples.length - 1); slider.value = slider.max;
+  const start = samples[0]?.time ?? 0, span = Math.max(1,(last?.time ?? 0)-start);
+  byId('curve').setAttribute('points',samples.map(s => `${(s.time-start)*600/span},${89-s.cpu*.88}`).join(' '));
+  slider.oninput = () => { const s = samples[Number(slider.value)]; byId('point').textContent = s ? `${new Date(s.time*1000).toLocaleTimeString()} · CPU ${s.cpu}%` : ''; };
+  slider.oninput();
+}
 const notice = text => { byId('notice').textContent = text; };
 
 async function api(path, method = 'GET', data) {
@@ -25,7 +37,8 @@ function render() {
 async function refresh() {
   notice('Загрузка…');
   try {
-    const [users, status, hardware] = await Promise.all([api('/api/admin/users'), api('/api/status'), api('/api/admin/gpu')]);
+    const [users, status, hardware, system] = await Promise.all([api('/api/admin/users'), api('/api/status'), api('/api/admin/gpu'), api('/api/admin/system')]);
+    drawTelemetry(system.samples);
     byId('gpu').textContent = hardware.available ? hardware.gpus.map(g =>
       `${g.name} · ${g.temperature_c ?? '—'} °C · загрузка ${g.utilization_pct ?? '—'} % · VRAM ${g.memory_used_mib ?? '—'} / ${g.memory_total_mib ?? '—'} МиБ`).join(' | ') : 'Телеметрия NVIDIA недоступна';
     accounts = users; render();
@@ -33,6 +46,7 @@ async function refresh() {
     notice('Данные обновлены');
   } catch (error) {
     accounts = []; render();
+    drawTelemetry([]);
     byId('gpu').textContent = 'Нет измерения';
     for (const id of ['mode','active','queued']) byId(id).textContent = '—';
     notice(error.message); throw error;
