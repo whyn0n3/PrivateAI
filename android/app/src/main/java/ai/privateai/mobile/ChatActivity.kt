@@ -69,6 +69,23 @@ class ChatState(application: Application) : AndroidViewModel(application) {
     var attachment by mutableStateOf<String?>(null); private set
     var image by mutableStateOf<VisionAttachment?>(null); private set
     var visionReport by mutableStateOf<String?>(null); private set
+    var availableUpdate by mutableStateOf<MobileRelease?>(null); private set
+    var verifiedUpdate by mutableStateOf<java.io.File?>(null); private set
+    val versionName: String = application.packageManager.getPackageInfo(application.packageName,0).versionName ?: "неизвестно"
+    fun checkUpdate() = operation {
+        val pending = request("/api/updates/latest")
+        val found = withContext(Dispatchers.IO) { pending.execute().use { r ->
+            if (r.code==404) null else { check(r.isSuccessful) { "HTTP ${r.code}" }; MobileRelease.parse(JSONObject(r.body!!.string())) }
+        } }
+        availableUpdate=found; notice=if (found==null) "Выпуск не опубликован" else "На сервере версия ${found.version}"
+    }
+    fun fetchUpdate() = operation {
+        val release=availableUpdate ?: return@operation
+        val pending=request("/api/updates/${release.version}/android")
+        verifiedUpdate=withContext(Dispatchers.IO) { pending.execute().use { verifiedApk(getApplication(),it,release) } }
+        availableUpdate=null; notice="Подпись и контрольная сумма проверены"
+    }
+    fun dismissUpdate() { availableUpdate=null; verifiedUpdate=null }
     val destination get() = base
     fun dismissReport() { visionReport = null }
     fun attachImage(uri: Uri) = operation {
@@ -112,7 +129,7 @@ class ChatState(application: Application) : AndroidViewModel(application) {
 
     private fun clearSession() {
         vault.clear(); token = ""; online = false; chat = null; lines.clear(); history.clear()
-        models.clear(); model = ""; removeAttachment(); visionReport = null; offline = false
+        models.clear(); model = ""; removeAttachment(); visionReport = null; offline = false; dismissUpdate()
     }
 
     private fun operation(block: suspend () -> Unit) {
@@ -237,6 +254,7 @@ class ChatActivity : ComponentActivity() {
 @Composable
 private fun Screen(vm: ChatState) {
     val theme = vm.theme
+    val context = androidx.compose.ui.platform.LocalContext.current
     var settings by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("") }
     var preview by remember { mutableStateOf(false) }
@@ -302,6 +320,7 @@ private fun Screen(vm: ChatState) {
             vm.models.forEach { name -> TextButton(onClick={vm.chooseModel(name)}) { Text((if (name == vm.model) "✓ " else "") + name) } }
             Text("Температура: %.2f".format(vm.temperature)); Slider(vm.temperature,{vm.temperature=it},valueRange=0f..2f)
             Text("Лимит токенов: ${vm.maxTokens}"); Slider(vm.maxTokens.toFloat(),{vm.maxTokens=it.toInt()},valueRange=32f..2048f)
+            Text("PrivateAI ${vm.versionName}"); TextButton(onClick={settings=false;vm.checkUpdate()}) { Text("Проверить обновление") }
         }},confirmButton={TextButton(onClick={settings=false}) { Text("Готово") }})
         editing?.let { item -> AlertDialog(onDismissRequest={editing=null},title={Text("Диалог")},text={Column {
             OutlinedTextField(title,{title=it},label={Text("Название")},singleLine=true)
@@ -320,6 +339,13 @@ private fun Screen(vm: ChatState) {
         }}, confirmButton={TextButton(onClick={preview=false; vm.analyzeImage(draft.trim())},enabled=draft.trim().length in 1..1024) { Text("Анализировать") }},
             dismissButton={TextButton(onClick={preview=false; vm.removeAttachment()}) { Text("Убрать") }}) }
         vm.visionReport?.let { report -> AlertDialog(onDismissRequest=vm::dismissReport,title={Text("Результат Vision")},text={LazyColumn { item { SelectionContainer { MessageBody(report) } } }}, confirmButton={TextButton(onClick=vm::dismissReport){Text("Готово")}}) }
+        vm.availableUpdate?.let { release -> AlertDialog(onDismissRequest=vm::dismissUpdate,title={Text("Выпуск ${release.version}")},
+            text={LazyColumn {item {Text(release.notes)} }},confirmButton={TextButton(onClick=vm::fetchUpdate,enabled=!vm.busy && release.version!=vm.versionName) {Text("Загрузить APK")}},
+            dismissButton={TextButton(onClick=vm::dismissUpdate) {Text("Закрыть")}}) }
+        vm.verifiedUpdate?.let { file -> AlertDialog(onDismissRequest=vm::dismissUpdate,title={Text("Установить проверенное обновление?")},
+            text={Text("Будет открыт системный установщик Android. Для установки потребуется ваше подтверждение.")},
+            confirmButton={TextButton(onClick={ context.startActivity(installerIntent(context,file)); vm.dismissUpdate() }) {Text("Открыть установщик")}},
+            dismissButton={TextButton(onClick=vm::dismissUpdate) {Text("Отмена")}}) }
     } }
 }
 

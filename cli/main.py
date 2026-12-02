@@ -7,6 +7,10 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
+# Support the historical `python cli/main.py` entry point as well as `python -m cli.main`.
+if __package__ in (None, '') and not getattr(sys, 'frozen', False):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import httpx
 import keyring
 
@@ -46,13 +50,15 @@ def main():
     if not sys.stdout.isatty():
         sys.stdout.reconfigure(encoding='utf-8')
     parser = argparse.ArgumentParser(prog='privateai', description='PrivateAI · терминальный клиент')
+    from shared.release import VERSION
+    parser.add_argument('--version', action='version', version='PrivateAI '+VERSION)
     parser.add_argument('--server', type=address, default=os.getenv('PRIVATEAI_SERVER', 'http://127.0.0.1:8000'))
     commands = parser.add_subparsers(dest='command', required=True)
     login = commands.add_parser('login')
     login.add_argument('name')
     login.add_argument('--device', default='PrivateAI CLI')
     commands.add_parser('register').add_argument('name')
-    for name in ('invite', 'status', 'logout', 'chat', 'sessions', 'keys', 'users'):
+    for name in ('invite', 'status', 'logout', 'chat', 'sessions', 'keys', 'users', 'update'):
         commands.add_parser(name)
     commands.add_parser('history').add_argument('--search', default='')
     for name in ('revoke-session', 'revoke-key'):
@@ -128,7 +134,10 @@ def main():
             if not token:
                 raise ValueError('Сначала выполните login')
             client.headers['Authorization'] = 'Bearer ' + token
-            if args.command in ('code', 'resume'):
+            if args.command == 'update':
+                from cli.update import update
+                update(client,confirm=lambda q:input(q+' [да/нет] ').strip().casefold()=='да',show=lambda s:print(visible(s)))
+            elif args.command in ('code', 'resume'):
                 from contextlib import nullcontext
                 from cli.checkpoint import checkpoint
                 from cli.project import project

@@ -24,6 +24,7 @@ from .agent import router as agent_router
 from .project import router as project_router
 from .computer import router as computer_router
 from .vision import router as vision_router
+from .releases import router as releases_router
 from .monitoring import router as monitoring_router
 from .body_limit import BodyLimit
 from .inference import Inference, InferenceError
@@ -94,6 +95,7 @@ app.include_router(agent_router)
 app.include_router(project_router)
 app.include_router(computer_router)
 app.include_router(vision_router)
+app.include_router(releases_router)
 app.include_router(monitoring_router)
 app.mount('/admin', StaticFiles(directory=Path(__file__).resolve().parents[1] / 'admin', html=True), name='console')
 

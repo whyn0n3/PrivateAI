@@ -1,8 +1,11 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.plugin.compose") }
+val releaseTag = providers.environmentVariable("PRIVATEAI_BUILD_TAG").orNull?.removePrefix("v")?.takeIf { it.isNotBlank() }
+val releaseParts = releaseTag?.split('.')?.map { it.toInt() }
+if (releaseParts != null) require(releaseParts.size == 3 && releaseParts.all { it in 0..999 })
 android {
     namespace = "ai.privateai.mobile"
     compileSdk { version = release(37) }
-    defaultConfig { applicationId = "ai.privateai.mobile"; minSdk = 26; targetSdk = 37; versionCode = 1; versionName = "0.1.0" }
+    defaultConfig { applicationId = "ai.privateai.mobile"; minSdk = 26; targetSdk = 37; versionCode = releaseParts?.let { 1+it[0]*1000000+it[1]*1000+it[2] } ?: 1; versionName = releaseTag ?: "0.1.0" }
     buildFeatures { compose = true }
 }
 dependencies {

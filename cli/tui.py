@@ -76,7 +76,7 @@ class Workspace(App):
         self.motion = motion
         self.commands = {'/new':'Новый диалог', '/history':'История', '/theme':'Тема', '/stop':'Остановка',
                          '/status':'Состояние сервера', '/model':'Модели сервера', '/chat':'Профиль Chat',
-                         '/code':'Профиль Code', '/help':'Список команд', '/exit':'Выход'}
+                         '/code':'Профиль Code', '/help':'Список команд', '/exit':'Выход', '/update':'Проверка обновления'}
 
     def get_system_commands(self, screen):
         yield from super().get_system_commands(screen)
@@ -190,6 +190,15 @@ class Workspace(App):
         elif name == '/history': self.action_sidebar()
         elif name == '/theme': self.action_toggle_theme()
         elif name == '/help': self.status(' · '.join(self.commands))
+        elif name == '/update':
+            from shared.release import Release, VERSION
+            try:
+                result = await self.client.get('/api/updates/latest')
+                if result.status_code == 404:
+                    self.status('Нет опубликованного выпуска'); return
+                release = Release.model_validate_json(result.raise_for_status().content)
+                self.status(f'Установлено {VERSION} · выпуск {release.version} · подробности: privateai update')
+            except (httpx.HTTPError,ValueError) as exc: self.status('Не удалось проверить обновление: '+str(exc))
         elif name in ('/chat','/code'):
             self.profile = name[1:]; self.status('Профиль генерации: ' + self.profile)
         elif name in ('/status','/model'):

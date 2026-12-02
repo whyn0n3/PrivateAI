@@ -2,7 +2,14 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
-    & .venv/Scripts/python.exe -m PyInstaller --clean --noconfirm --onefile --paths . --collect-all textual --add-data 'design/tokens/theme.json:design/tokens' --icon design/icons/privateai.ico --name PrivateAI-Windows-x64 --hidden-import keyring.backends.Windows cli/main.py
+    $versionArgs = @()
+    if ($env:PRIVATEAI_BUILD_TAG) {
+        if ($env:PRIVATEAI_BUILD_TAG -notmatch '^v((?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3}))$') { throw 'Неверная версия тега' }
+        New-Item -ItemType Directory -Force build | Out-Null
+        $Matches[1] | Set-Content -Encoding ascii build/release-version.txt
+        $versionArgs = @('--add-data', 'build/release-version.txt:shared')
+    }
+    & .venv/Scripts/python.exe -m PyInstaller --clean --noconfirm --onefile --paths . --collect-all textual --add-data 'design/tokens/theme.json:design/tokens' --add-data 'cli/replace.ps1:cli' @versionArgs --icon design/icons/privateai.ico --name PrivateAI-Windows-x64 --hidden-import keyring.backends.Windows cli/main.py
     if ($LASTEXITCODE) { throw 'Ошибка сборки EXE' }
     & ./dist/PrivateAI-Windows-x64.exe --help
     if ($LASTEXITCODE) { throw 'EXE не запускается' }
