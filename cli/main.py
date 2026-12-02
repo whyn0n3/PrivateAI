@@ -78,9 +78,20 @@ def main():
     ask.add_argument('prompt')
     ask.add_argument('--chat-id')
     commands.add_parser('show').add_argument('chat_id', type=public_id)
+    commands.add_parser('computer', help='Локальная панель Windows UI Automation')
+    commands.add_parser('browser', help='Семантическое управление отдельным окном Edge').add_argument('url')
     args = parser.parse_args()
     service = 'PrivateAI:' + args.server
     try:
+        if args.command == 'computer':
+            from cli.computer import panel
+            panel()
+            return
+        if args.command == 'browser':
+            from cli.browser import browse
+            browse(args.url, lambda q: input(visible(q) + ' [да/нет] ').strip().casefold() == 'да',
+                   input, lambda s: print(visible(s)))
+            return
         with httpx.Client(base_url=args.server, timeout=150, trust_env=False) as client:
             if args.command in ('login', 'register'):
                 body = {'name': args.name, 'password': getpass.getpass('Пароль: ')}
@@ -174,4 +185,6 @@ def public_id(value: str) -> str:
 
 
 if __name__ == '__main__':
+    import multiprocessing
+    multiprocessing.freeze_support()
     main()
