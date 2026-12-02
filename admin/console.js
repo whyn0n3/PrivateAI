@@ -1,6 +1,17 @@
 const byId = id => document.getElementById(id);
 let token = '', accounts = [], ownId, selected;
 let samples = [];
+let series = {ram:[], temperature:[], speed:[]};
+function drawPerformance() {
+  const selector = byId('performance-series');
+  const rows = series[selector.value].filter(row => Number.isFinite(row.value));
+  const last = rows.at(-1);
+  byId('performance-value').textContent = last ? `${selector.selectedOptions[0].text}: ${last.value} · ${new Date(last.time*1000).toLocaleTimeString()} · точек: ${rows.length}` : 'Нет измерений';
+  const start = rows[0]?.time ?? 0, duration = Math.max(0.001, (last?.time ?? 0) - start);
+  const maximum = Math.max(1, ...rows.map(row => row.value));
+  byId('performance-curve').setAttribute('points', rows.map(row => `${600*(row.time-start)/duration},${89-88*row.value/maximum}`).join(' '));
+}
+byId('performance-series').onchange = drawPerformance;
 const gib = bytes => (bytes / 2 ** 30).toFixed(1);
 function drawTelemetry(data) {
   samples = data;
@@ -52,6 +63,9 @@ async function refresh() {
     }
     if (!list.children.length) list.textContent = 'Ошибок не зарегистрировано.';
     drawTelemetry(system.samples);
+    series = {ram:system.samples.map(s => ({time:s.time,value:s.ram})), speed:counts.generation_speeds,
+      temperature:hardware.history.map(s => ({time:s.time,value:s.gpus[0]?.temperature_c}))};
+    drawPerformance();
     byId('gpu').textContent = hardware.available ? hardware.gpus.map(g =>
       `${g.name} · ${g.temperature_c ?? '—'} °C · загрузка ${g.utilization_pct ?? '—'} % · VRAM ${g.memory_used_mib ?? '—'} / ${g.memory_total_mib ?? '—'} МиБ`).join(' | ') : 'Телеметрия NVIDIA недоступна';
     accounts = users; render();
@@ -63,6 +77,7 @@ async function refresh() {
     byId('errors').replaceChildren();
     byId('residency').textContent = 'Состояние модели неизвестно';
     drawTelemetry([]);
+    series = {ram:[],temperature:[],speed:[]}; drawPerformance();
     byId('gpu').textContent = 'Нет измерения';
     for (const id of ['mode','active','queued']) byId(id).textContent = '—';
     notice(error.message); throw error;

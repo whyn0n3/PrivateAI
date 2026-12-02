@@ -60,4 +60,4 @@ async def errors(request: Request, token: Token):
 async def request_counts(request: Request, token: Token):
     with database() as db:
         administrator(db, token)
-    return dict(request.app.state.request_counts)
+    return {**request.app.state.request_counts, 'generation_speeds': list(request.app.state.generation_speeds)}

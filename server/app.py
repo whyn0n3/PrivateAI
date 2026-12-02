@@ -87,6 +87,7 @@ async def lifespan(app: FastAPI):
     app.state.attempts = deque()
     app.state.failures = deque(maxlen=100)
     app.state.request_counts = {'total':0, 'failed':0, 'stream_errors':0}
+    app.state.generation_speeds = deque(maxlen=120)
     app.state.password_slots = asyncio.Semaphore(2)
     app.state.dummy_hash = passwords.hash(new_token())
     try:
@@ -331,6 +332,8 @@ async def complete(data: Completion, request: Request, user: User, token: Token)
                 db.execute('INSERT INTO chats VALUES(?,?,?)', (chat, user['id'], prompt[:80]))
             db.executemany('INSERT INTO messages(chat,role,content) VALUES(?,?,?)',
                            [(chat, m.role, m.content) for m in data.messages] + [(chat, 'assistant', answer)])
+        if 'tokens_per_second' in timings:
+            app.state.generation_speeds.append({'time': time.time(), 'value': timings['tokens_per_second']})
 
     slot = app.state.queue.slot(user['id'], request)
     if not data.stream:

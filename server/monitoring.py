@@ -5,6 +5,7 @@ import subprocess
 import threading
 import time
 import os
+from collections import deque
 from pathlib import Path
 
 import psutil
@@ -38,6 +39,7 @@ async def model_state(request: Request, token: Token):
 
 _lock = threading.Lock()
 _cached = None
+_gpu_history = deque(maxlen=120)
 _until = 0.0
 _system_lock = threading.Lock()
 
@@ -70,7 +72,9 @@ def gpu(token: Token):
         if _cached is None or time.monotonic() >= _until:
             _cached = sample_gpu()
             _until = time.monotonic() + 5
-        return _cached
+            if _cached['available']:
+                _gpu_history.append({'time':_cached['sampled_at'], 'gpus':_cached['gpus']})
+        return {**_cached, 'history':list(_gpu_history)}
 
 
 @router.get('/api/admin/system')
