@@ -68,6 +68,7 @@ def main():
     parser.add_argument('--version', action='version', version='PrivateAI '+VERSION)
     parser.add_argument('--server', type=address, default=os.getenv('PRIVATEAI_SERVER', 'http://127.0.0.1:8000'))
     commands = parser.add_subparsers(dest='command', required=True)
+    commands.add_parser('licenses', help=tr('Лицензии зависимостей клиента', 'Client dependency notices'))
     login = commands.add_parser('login')
     login.add_argument('name')
     login.add_argument('--device', default='PrivateAI CLI')
@@ -120,6 +121,10 @@ def main():
     args = parser.parse_args()
     service = 'PrivateAI:' + args.server
     try:
+        if args.command == 'licenses':
+            directory = Path(sys._MEIPASS) / 'cli' if getattr(sys, 'frozen', False) else Path(__file__).resolve().parents[1] / 'build'
+            notices = directory / 'THIRD-PARTY-NOTICES.txt'
+            print(notices.read_text('utf8')); return
         if args.command == 'ocr':
             from cli.vision import recognize
             print(visible(recognize(args.file, args.words)) or tr('Текст не найден', 'No text found'))

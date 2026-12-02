@@ -21,6 +21,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r server/requirements.txt -r cli/requirements.txt pytest==9.2.0
       - run: python -m pip check
+      - run: python build-scripts/python-notices.py "$RUNNER_TEMP/THIRD-PARTY-NOTICES.txt" server/requirements.txt cli/requirements.txt
       - run: python -m pytest -q
       - name: PostgreSQL migration and HTTP integration
         shell: bash
