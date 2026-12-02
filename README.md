@@ -1,5 +1,7 @@
 # PrivateAI
 
+**Новые клиенты:** [Android APK и подключение](docs/ANDROID_BUILD.md) · [редактирование проектов и тесты](docs/AGENT_GUIDE.md) · [локальная панель Computer Use](docs/COMPUTER_USE.md). [Снимок Android-чата на эмуляторе](docs/screenshots/android-chat.png).
+
 <img src="design/logos/privateai.svg" width="64" alt="Знак PrivateAI">
 
 Многопользовательский чат для собственного сервера. В текущем срезе работают терминальный клиент Windows, потоковый API, приглашения и персональная история. Для разработки не нужны GPU или коммерческий API: ответ тестового движка явно помечен `[Mock Inference]`.
