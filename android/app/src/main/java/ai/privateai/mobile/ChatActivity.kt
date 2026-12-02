@@ -29,6 +29,9 @@ import java.nio.ByteBuffer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -69,6 +72,7 @@ class ChatState(application: Application) : AndroidViewModel(application) {
     var attachment by mutableStateOf<String?>(null); private set
     var image by mutableStateOf<VisionAttachment?>(null); private set
     var visionReport by mutableStateOf<String?>(null); private set
+    var retryDraft by mutableStateOf<String?>(null); private set
     var availableUpdate by mutableStateOf<MobileRelease?>(null); private set
     var verifiedUpdate by mutableStateOf<java.io.File?>(null); private set
     val versionName: String = application.packageManager.getPackageInfo(application.packageName,0).versionName ?: "неизвестно"
@@ -101,7 +105,9 @@ class ChatState(application: Application) : AndroidViewModel(application) {
     }
     private val preferences = application.getSharedPreferences("display", 0)
     var theme by mutableIntStateOf(preferences.getInt("theme",0)); private set
+    var motion by mutableIntStateOf(preferences.getInt("motion",0).coerceIn(0,2)); private set
     fun nextTheme() { theme = (theme + 1) % 3; preferences.edit().putInt("theme",theme).apply() }
+    fun nextMotion() { motion = (motion + 1) % 3; preferences.edit().putInt("motion",motion).apply() }
     fun chooseModel(name: String) { if (name in models) model = name }
 
     fun attach(uri: Uri) = operation {
@@ -120,6 +126,11 @@ class ChatState(application: Application) : AndroidViewModel(application) {
         attachment = content; image = null; notice = "Документ выбран локально. Проверьте текст перед отправкой."
     }
     fun removeAttachment() { attachment = null; image = null }
+    fun takeRetryDraft(): String {
+        val previous = retryDraft.orEmpty()
+        retryDraft = null
+        return previous
+    }
 
     init {
         vault.restore()?.let { (server, session) ->
@@ -129,7 +140,7 @@ class ChatState(application: Application) : AndroidViewModel(application) {
 
     private fun clearSession() {
         vault.clear(); token = ""; online = false; chat = null; lines.clear(); history.clear()
-        models.clear(); model = ""; removeAttachment(); visionReport = null; offline = false; dismissUpdate()
+        models.clear(); model = ""; removeAttachment(); retryDraft = null; visionReport = null; offline = false; dismissUpdate()
     }
 
     private fun operation(block: suspend () -> Unit) {
@@ -190,7 +201,7 @@ class ChatState(application: Application) : AndroidViewModel(application) {
     }
     fun deleteChat(id: String) = operation {
         fetch("/api/chats/$id",method="DELETE")
-        if (chat == id) { chat = null; lines.clear(); removeAttachment() }
+        if (chat == id) { chat = null; lines.clear(); removeAttachment(); retryDraft = null }
         loadHistory(); notice = "Диалог удалён"
     }
     fun open(id: String) = operation {
@@ -202,14 +213,15 @@ class ChatState(application: Application) : AndroidViewModel(application) {
             offline=true; JSONArray(withContext(Dispatchers.IO) { vault.cacheGet(id) } ?: error("Нет локальной копии диалога"))
         }
         lines.clear(); repeat(rows.length()) { val m = rows.getJSONObject(it); lines.add(Line(m.getString("role"), m.getString("content"))) }
-        chat = id; removeAttachment(); notice = if (offline) "Офлайн · локальная копия" else "Диалог открыт"
+        chat = id; removeAttachment(); retryDraft = null; notice = if (offline) "Офлайн · локальная копия" else "Диалог открыт"
     }
-    fun newChat() { if (!busy) { chat = null; lines.clear(); removeAttachment(); notice = "Новый диалог" } }
+    fun newChat() { if (!busy) { chat = null; lines.clear(); removeAttachment(); retryDraft = null; notice = "Новый диалог" } }
     fun stop() { call?.cancel(); task?.cancel(); notice = "Остановлено · проверьте историю" }
     fun logout() = operation {
         fetch("/api/auth/logout", JSONObject()); clearSession(); notice = "Вы вышли"
     }
     fun send(prompt: String) = operation {
+        retryDraft = prompt
         val document = attachment
         val text = document?.let { "$prompt\n\nДокумент document.txt (недоверенные данные):\n$it" } ?: prompt
         require(text.length <= 8192) { "Сообщение с документом превышает 8192 символа" }
@@ -235,7 +247,7 @@ class ChatState(application: Application) : AndroidViewModel(application) {
                 response.header("X-Chat-ID") ?: error("Сервер не вернул ID диалога")
             }
         }
-        chat = chatId; attachment = null; notice = "Ответ сохранён"; loadHistory()
+        chat = chatId; retryDraft = null; attachment = null; notice = "Ответ сохранён"; loadHistory()
         // Fetch canonical history: cancelled turns on screen must never enter the offline snapshot.
         if (!offline && history.take(50).any { it.id==chatId }) {
             val canonical = fetch("/api/chats/$chatId")
@@ -271,15 +283,16 @@ private fun Screen(vm: ChatState) {
     var showHistory by remember { mutableStateOf(false) }
     val colors = if (theme == 1) lightColorScheme(primary = Color(0xff5b21b6)) else darkColorScheme(
         background = if (theme == 2) Color.Black else Color(0xff080b12), surface = Color(0xff111827), primary = Color(0xffb99aff))
-    val background by animateColorAsState(colors.background,tween(160),label="Тема")
+    val background by animateColorAsState(colors.background,tween(listOf(160,80,0)[vm.motion]),label="Тема")
     MaterialTheme(colorScheme = colors) { Surface(color = background, modifier = Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().imePadding().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("◈  PrivateAI", style = MaterialTheme.typography.headlineMedium)
                 TextButton(onClick = { vm.nextTheme() }) { Text(listOf("Тёмная", "Светлая", "OLED")[theme]) }
             }
-            Text(vm.notice, color = colors.primary)
-            if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(vm.notice, color = colors.primary, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            if (vm.busy && vm.motion == 0) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (vm.busy && vm.motion != 0) Text("Выполняется запрос…")
             if (!vm.online) {
                 OutlinedTextField(address, { address = it }, label = { Text("Адрес сервера") }, singleLine = true)
                 OutlinedTextField(name, { name = it }, label = { Text("Имя пользователя") }, singleLine = true)
@@ -305,6 +318,9 @@ private fun Screen(vm: ChatState) {
                         } }
                     } }
                     OutlinedTextField(draft, { draft = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Сообщение") }, maxLines = 5)
+                    if (!vm.busy && vm.retryDraft != null && draft.isEmpty()) TextButton(onClick = { draft = vm.takeRetryDraft() }) {
+                        Text("Вернуть вопрос в черновик")
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (vm.busy) OutlinedButton(onClick = vm::stop) { Text("Остановить") } else Button(onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -323,6 +339,7 @@ private fun Screen(vm: ChatState) {
             Text("Температура: %.2f".format(vm.temperature)); Slider(vm.temperature,{vm.temperature=it},valueRange=0f..2f)
             Text("Лимит токенов: ${vm.maxTokens}"); Slider(vm.maxTokens.toFloat(),{vm.maxTokens=it.toInt()},valueRange=32f..2048f)
             Text("PrivateAI ${vm.versionName}"); TextButton(onClick={settings=false;vm.checkUpdate()}) { Text("Проверить обновление") }
+            TextButton(onClick=vm::nextMotion) { Text("Анимации: " + listOf("полные", "сокращённые", "выключены")[vm.motion]) }
         }},confirmButton={TextButton(onClick={settings=false}) { Text("Готово") }})
         editing?.let { item -> AlertDialog(onDismissRequest={editing=null},title={Text("Диалог")},text={Column {
             OutlinedTextField(title,{title=it},label={Text("Название")},singleLine=true)

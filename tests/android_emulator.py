@@ -93,8 +93,16 @@ def run(serial, vision=False, update_apk=None, screenshot=None):
             adb('shell','input','keyevent','KEYCODE_WAKEUP'); adb('shell','wm','dismiss-keyguard')
             adb('shell','am','start','-W','-n','ai.privateai.mobile/.ChatActivity')
             fill(0,base); fill(1,'demo'); fill(2,secret); tap(find('Войти'))
-            find('Подключено'); tap(find('Модель')); find('privateai-mock'); find('Температура'); tap(find('Готово'))
+            find('Подключено'); tap(find('Модель')); find('privateai-mock'); find('Температура')
+            tap(find('Анимации:')); find('Анимации:'); tap(find('Готово'))
             tap(find('Новый'))
+            adb('reverse','--remove',f'tcp:{port}')
+            fill(0, 'RetryFixture'); tap(find('Отправить')); tap(find('Вернуть вопрос в черновик'))
+            assert find(edit=0).get('text') == 'RetryFixture'
+            adb('reverse',f'tcp:{port}',f'tcp:{port}')
+            # Restoring a failed draft must not send another request on reconnect.
+            with database() as db:
+                assert not db.execute('SELECT 1 FROM chats').fetchone()
             if update_apk:
                 def download():
                     tap(find('Модель')); tap(find('Проверить обновление')); find('AVD fixture'); tap(find('Загрузить APK'))
@@ -105,7 +113,7 @@ def run(serial, vision=False, update_apk=None, screenshot=None):
                 download(); find('Установить проверенное обновление?'); tap(find('Отмена'))
                 print('Android update: rejected wrong digest, accepted same-signer newer APK, installation cancelled')
                 tap(find('Новый'))
-            fill(0,'AndroidSmoke'); tap(find('Отправить')); find('Ответ сохранён')
+            fill(0,'AndroidSmoke',replace=True); tap(find('Отправить')); find('Ответ сохранён')
             find('[Mock Inference]')
             with httpx.Client(base_url=base,trust_env=False) as client:
                 token = client.post('/api/auth/login', json={'name':'demo','password':secret}).json()['access_token']
