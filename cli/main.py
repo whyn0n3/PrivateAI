@@ -107,6 +107,7 @@ def main():
     resume.add_argument('--read-only', action='store_true')
     resume.add_argument('--tui', action='store_true')
     for cmd in (code, resume):
+        cmd.add_argument('--motion', choices=['full','reduced','disabled'], default='full')
         cmd.add_argument('--trust', choices=['run_tests','inspect_workspace'], action='append', default=[])
     code.add_argument('--tui', action='store_true', help=tr('Полноэкранный просмотр шагов, diff и подтверждений', 'Full-screen steps, diffs and approvals'))
     commands.add_parser('tui').add_argument('--motion', choices=['full', 'reduced', 'disabled'], default='full')
@@ -178,7 +179,7 @@ def main():
                     options = dict(read_only=args.read_only, trusted=args.trust, saved=saved, save=save)
                     if args.tui:
                         from cli.project_tui import ProjectWorkspace
-                        ProjectWorkspace(client, args.workspace, args.files, args.goal, **options).run()
+                        ProjectWorkspace(client, args.workspace, args.files, args.goal, motion=args.motion, **options).run()
                     else:
                         project(client, args.workspace, args.files, args.goal, console=Console(), **options,
                                 approve=lambda question: input(question + tr(' [да/нет] ', ' [yes/no] ')).strip().casefold() == tr('да', 'yes'))

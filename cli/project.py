@@ -6,6 +6,7 @@ import stat
 import subprocess
 import tempfile
 import time
+import httpx
 from pathlib import Path
 from uuid import uuid4
 
@@ -217,7 +218,17 @@ def project(client, root: Path, names: list[str], goal: str, *, approve, console
     started = time.monotonic()
     for number in range(len(turn.results)+1, 13):
         if cancelled(): return
-        action = action_parser.validate_python(client.post('/api/agent/project', json=turn.model_dump()).raise_for_status().json())
+        for attempt in range(2):
+            try:
+                response = client.post('/api/agent/project', json=turn.model_dump()).raise_for_status()
+                break
+            except (httpx.TransportError, httpx.HTTPStatusError) as exc:
+                if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code not in (502, 503, 504):
+                    raise
+                if attempt or cancelled() or not approve(tr('Планировщик недоступен. Повторить запрос один раз?', 'Planner unavailable. Retry the request once?')):
+                    raise
+                console.print(tr('Повтор запроса к планировщику', 'Retrying planner request'), markup=False)
+        action = action_parser.validate_python(response.json())
         if cancelled(): return
         fingerprint = (action.model_dump_json(), tuple(f.content for f in turn.files))
         if fingerprint in seen:

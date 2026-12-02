@@ -21,7 +21,7 @@ def test_resume_refuses_overlap_and_drift(tmp_path, monkeypatch):
         def run(saved, save, approve):
             project(client,tmp_path,['doc.md'],'Edit',approve=approve,console=Console(),saved=saved,save=save)
         with checkpoint() as (task_id, saved, save):
-            with pytest.raises(httpx.ReadError): run(saved,save,lambda _: True)
+            with pytest.raises(httpx.ReadError): run(saved,save,lambda q: 'Повторить' not in q and 'Retry' not in q)
             with pytest.raises(ValueError,match='открыта'), checkpoint(task_id): pass
         with checkpoint(task_id) as (_, saved, save):
             assert saved['results'] == ['staged: doc.md']
