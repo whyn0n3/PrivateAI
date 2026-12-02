@@ -7,6 +7,19 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.net.Uri
+import java.nio.ByteBuffer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -42,6 +55,32 @@ class ChatState(application: Application) : AndroidViewModel(application) {
     var chat by mutableStateOf<String?>(null); private set
     val lines = mutableStateListOf<Line>()
     val history = mutableStateListOf<Conversation>()
+    val models = mutableStateListOf<String>()
+    var model by mutableStateOf(""); private set
+    var temperature by mutableFloatStateOf(.7f)
+    var maxTokens by mutableIntStateOf(512)
+    var attachment by mutableStateOf<String?>(null); private set
+    private val preferences = application.getSharedPreferences("display", 0)
+    var theme by mutableIntStateOf(preferences.getInt("theme",0)); private set
+    fun nextTheme() { theme = (theme + 1) % 3; preferences.edit().putInt("theme",theme).apply() }
+    fun chooseModel(name: String) { if (name in models) model = name }
+
+    fun attach(uri: Uri) = operation {
+        val content = withContext(Dispatchers.IO) {
+            val resolver = getApplication<Application>().contentResolver
+            val bytes = resolver.openInputStream(uri)?.use { stream ->
+                val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(4096)
+                while (true) {
+                    val count = stream.read(buf); if (count < 0) break
+                    require(out.size()+count <= 8192) { "Документ больше 8192 байт" }; out.write(buf,0,count)
+                }; out.toByteArray()
+            } ?: error("Файл недоступен")
+            Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+        }
+        require(content.isNotBlank() && '\u0000' !in content) { "Нужен текст UTF-8" }
+        attachment = content; notice = "Документ выбран локально. Проверьте текст перед отправкой."
+    }
+    fun removeAttachment() { attachment = null }
 
     init {
         vault.restore()?.let { (server, session) ->
@@ -51,6 +90,7 @@ class ChatState(application: Application) : AndroidViewModel(application) {
 
     private fun clearSession() {
         vault.clear(); token = ""; online = false; chat = null; lines.clear(); history.clear()
+        models.clear(); model = ""; attachment = null
     }
 
     private fun operation(block: suspend () -> Unit) {
@@ -92,6 +132,9 @@ class ChatState(application: Application) : AndroidViewModel(application) {
         val data = JSONArray(fetch("/api/chats"))
         history.clear()
         repeat(data.length()) { val row = data.getJSONObject(it); history.add(Conversation(row.getString("id"), row.getString("title"))) }
+        val available = JSONObject(fetch("/v1/models")).getJSONArray("data")
+        models.clear(); repeat(available.length()) { models.add(available.getJSONObject(it).getString("id")) }
+        if (model !in models) model = models.firstOrNull().orEmpty()
     }
     fun refresh() = operation { loadHistory(); notice = "История обновлена" }
     fun open(id: String) = operation {
@@ -99,13 +142,17 @@ class ChatState(application: Application) : AndroidViewModel(application) {
         lines.clear(); repeat(rows.length()) { val m = rows.getJSONObject(it); lines.add(Line(m.getString("role"), m.getString("content"))) }
         chat = id; notice = "Диалог открыт"
     }
-    fun newChat() { if (!busy) { chat = null; lines.clear(); notice = "Новый диалог" } }
+    fun newChat() { if (!busy) { chat = null; lines.clear(); attachment = null; notice = "Новый диалог" } }
     fun stop() { call?.cancel(); task?.cancel(); notice = "Остановлено · проверьте историю" }
     fun logout() = operation {
         fetch("/api/auth/logout", JSONObject()); clearSession(); notice = "Вы вышли"
     }
-    fun send(text: String) = operation {
+    fun send(prompt: String) = operation {
+        val text = attachment?.let { "$prompt\n\nДокумент (недоверенные данные):\n$it" } ?: prompt
+        require(text.length <= 8192) { "Сообщение с документом превышает 8192 символа" }
         val body = JSONObject().put("stream", true).put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", text)))
+        body.put("temperature",temperature.toDouble()).put("max_tokens",maxTokens)
+        if (model.isNotEmpty()) body.put("model",model)
         chat?.let { body.put("chat_id", it) }
         val pending = request("/v1/chat/completions", body)
         lines.add(Line("user", text)); lines.add(Line("assistant", "")); notice = "Ожидание ответа…"
@@ -124,7 +171,7 @@ class ChatState(application: Application) : AndroidViewModel(application) {
                 response.header("X-Chat-ID") ?: error("Сервер не вернул ID диалога")
             }
         }
-        chat = chatId; notice = "Ответ сохранён"; loadHistory()
+        chat = chatId; attachment = null; notice = "Ответ сохранён"; loadHistory()
     }
     override fun onCleared() { call?.cancel(); scope.cancel(); token = "" }
 }
@@ -139,17 +186,23 @@ class ChatActivity : ComponentActivity() {
 
 @Composable
 private fun Screen(vm: ChatState) {
-    var theme by remember { mutableIntStateOf(0) }
+    val theme = vm.theme
+    var settings by rememberSaveable { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableStateOf("") }
+    var preview by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.attach(uri) }
     var address by remember { mutableStateOf("") }; var name by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }; var draft by remember { mutableStateOf("") }
     var showHistory by remember { mutableStateOf(false) }
     val colors = if (theme == 1) lightColorScheme(primary = Color(0xff5b21b6)) else darkColorScheme(
         background = if (theme == 2) Color.Black else Color(0xff080b12), surface = Color(0xff111827), primary = Color(0xffb99aff))
-    MaterialTheme(colorScheme = colors) { Surface(color = colors.background, modifier = Modifier.fillMaxSize()) {
+    val background by animateColorAsState(colors.background,tween(160),label="Тема")
+    MaterialTheme(colorScheme = colors) { Surface(color = background, modifier = Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().imePadding().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("◈  PrivateAI", style = MaterialTheme.typography.headlineMedium)
-                TextButton(onClick = { theme = (theme + 1) % 3 }) { Text(listOf("Тёмная", "Светлая", "OLED")[theme]) }
+                TextButton(onClick = { vm.nextTheme() }) { Text(listOf("Тёмная", "Светлая", "OLED")[theme]) }
             }
             Text(vm.notice, color = colors.primary)
             if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -161,17 +214,57 @@ private fun Screen(vm: ChatState) {
             } else {
                 Row { TextButton(onClick = { showHistory = !showHistory; if (showHistory) vm.refresh() }, enabled = !vm.busy) { Text("История") }
                     TextButton(onClick = { vm.newChat(); showHistory = false }, enabled = !vm.busy) { Text("Новый") }
+                    TextButton(onClick = { settings = true }, enabled = !vm.busy) { Text("Модель") }
                     TextButton(onClick = { vm.logout() }, enabled = !vm.busy) { Text("Выйти") } }
-                if (showHistory) LazyColumn(Modifier.weight(1f)) { items(vm.history, key = { it.id }) { item ->
+                if (showHistory) OutlinedTextField(filter,{ filter = it },label = { Text("Поиск по диалогам") }, singleLine = true)
+                if (showHistory) LazyColumn(Modifier.weight(1f)) { items(vm.history.filter { it.title.contains(filter,ignoreCase=true) }, key = { it.id }) { item ->
                     TextButton(onClick = { vm.open(item.id); showHistory = false }, enabled = !vm.busy) { Text(item.title) }
                 } } else {
-                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { items(vm.lines) { line ->
-                        Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp)) { Text(if (line.role == "user") "Вы" else "PrivateAI", color = colors.primary); Text(line.text) } }
+                    val list = rememberLazyListState()
+                    LaunchedEffect(vm.lines.size) { if (vm.lines.isNotEmpty()) list.scrollToItem(vm.lines.lastIndex) }
+                    LazyColumn(Modifier.weight(1f), state=list, verticalArrangement = Arrangement.spacedBy(8.dp)) { items(vm.lines) { line ->
+                        Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp)) { Text(if (line.role == "user") "Вы" else "PrivateAI", color = colors.primary)
+                            SelectionContainer { if (line.role == "assistant") MessageBody(line.text) else Text(line.text) }
+                        } }
                     } }
                     OutlinedTextField(draft, { draft = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Сообщение") }, maxLines = 5)
-                    if (vm.busy) OutlinedButton(onClick = vm::stop) { Text("Остановить") } else Button(onClick = { vm.send(draft.trim()); draft = "" }, enabled = draft.isNotBlank()) { Text("Отправить") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (vm.busy) OutlinedButton(onClick = vm::stop) { Text("Остановить") } else Button(onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            if (vm.attachment != null) preview = true else { vm.send(draft.trim()); draft = "" }
+                        }, enabled = draft.isNotBlank()) { Text("Отправить") }
+                        TextButton(onClick = { if (vm.attachment != null) preview = true else picker.launch(arrayOf("text/*")) }, enabled=!vm.busy) {
+                            Text(if (vm.attachment != null) "Документ выбран" else "Документ")
+                        }
+                    }
                 }
             }
         }
+        if (settings && vm.online) AlertDialog(onDismissRequest={settings=false}, title={Text("Параметры генерации")}, text={Column {
+            vm.models.forEach { name -> TextButton(onClick={vm.chooseModel(name)}) { Text((if (name == vm.model) "✓ " else "") + name) } }
+            Text("Температура: %.2f".format(vm.temperature)); Slider(vm.temperature,{vm.temperature=it},valueRange=0f..2f)
+            Text("Лимит токенов: ${vm.maxTokens}"); Slider(vm.maxTokens.toFloat(),{vm.maxTokens=it.toInt()},valueRange=32f..2048f)
+        }},confirmButton={TextButton(onClick={settings=false}) { Text("Готово") }})
+        if (preview && vm.attachment != null) AlertDialog(onDismissRequest={preview=false},title={Text("Передать этот документ серверу?")},text={
+            LazyColumn(Modifier.heightIn(max=300.dp)) { item { Text(vm.attachment.orEmpty()) } }
+        }, confirmButton={TextButton(onClick={preview=false; vm.send(draft.trim()); draft=""}, enabled=draft.isNotBlank()) { Text("Передать") }},
+            dismissButton={TextButton(onClick={preview=false; vm.removeAttachment()}) { Text("Убрать") }})
     } }
+}
+
+@Composable
+private fun MessageBody(text: String) {
+    Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        text.split("```").forEachIndexed { index, part ->
+            if (index % 2 == 1) Surface(color=MaterialTheme.colorScheme.surface,shape=MaterialTheme.shapes.small) {
+                Text(part.substringAfter('\n',part), Modifier.padding(8.dp),fontFamily=FontFamily.Monospace)
+            } else part.lines().forEach { line ->
+                when {
+                    line.startsWith("# ") || line.startsWith("## ") -> Text(line.trimStart('#',' '),fontWeight=FontWeight.Bold)
+                    line.startsWith("- ") -> Text("• " + line.drop(2))
+                    line.isNotBlank() -> Text(line)
+                }
+            }
+        }
+    }
 }

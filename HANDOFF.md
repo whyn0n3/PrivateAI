@@ -1,4 +1,5 @@
 # Продолжение
+Клиентские изменения: docs/CLI_SETUP.md и docs/ANDROID_BUILD.md. Проверки `python -m pytest -q cli/tests/test_tui.py`, `python -m tests.android_emulator emulator-5586`. Артефакт release Android без подписи владельца.
 Удалённый прогон `46839097892` показал ошибку setup-android (`Failed to find package 'tools'`); в workflow использован штатный sdkmanager runner. Итог нового прогона проверять в PR №1.
 После `58e712f` добавлен многошаговый маршрут `computer --model`; проверка `python -m tests.computer_route` на интерактивном Windows desktop. Черновой PR #1 используется для фактической проверки CI.
 После `1683fad` добавлен `vision` для выбранного скриншота, серверная конфигурация — docs/MODEL_SETUP.md. Реальный мультимодальный ответ и публичный TLS всё ещё требуют стенда. Ветка `feature/controlled-automation`.

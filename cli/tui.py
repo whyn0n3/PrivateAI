@@ -3,10 +3,11 @@ from pathlib import Path
 
 import httpx
 from textual import on, work
-from textual.app import App, ComposeResult
+from textual.app import App, ComposeResult, SystemCommand
+from textual.suggester import SuggestFromList
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.theme import Theme
-from textual.widgets import Footer, Input, Label, ListItem, ListView, Markdown, Static
+from textual.widgets import Footer, Input, Label, ListItem, ListView, LoadingIndicator, Markdown, Static
 
 
 class Workspace(App):
@@ -21,6 +22,7 @@ class Workspace(App):
     #timeline { height: 1fr; }
     #status { height: 2; color: $accent; }
     #draft { border: tall $accent; }
+    #thinking { height: 1; color: $accent; }
     .turn { padding: 1; margin-bottom: 1; background: $panel; }
     .reply { padding: 0 1; margin-bottom: 1; }
     '''
@@ -42,6 +44,17 @@ class Workspace(App):
         self.chats: list[dict] = []
         self.busy = False
         self.worker_task = None
+        self.profile = 'chat'
+        self.model = None
+        self.motion = motion
+        self.commands = {'/new':'Новый диалог', '/history':'История', '/theme':'Тема', '/stop':'Остановка',
+                         '/status':'Состояние сервера', '/model':'Модели сервера', '/chat':'Профиль Chat',
+                         '/code':'Профиль Code', '/help':'Список команд', '/exit':'Выход'}
+
+    def get_system_commands(self, screen):
+        yield from super().get_system_commands(screen)
+        for name, title in self.commands.items():
+            yield SystemCommand(title, name, lambda cmd=name: self.command(cmd))
 
     def compose(self) -> ComposeResult:
         yield Static('◈   P R I V A T E   /   A I', id='brand')
@@ -53,11 +66,17 @@ class Workspace(App):
                 yield Static('Подключение…', id='status', markup=False)
                 with VerticalScroll(id='timeline'):
                     yield Static('Новый диалог\nВведите вопрос, чтобы начать.', classes='turn')
-                yield Input(placeholder='Сообщение · Enter для отправки', id='draft')
+                yield LoadingIndicator(id='thinking')
+                yield Input(placeholder='Сообщение или /команда · Ctrl+P палитра', id='draft',
+                            suggester=SuggestFromList(self.commands))
         yield Footer()
 
     async def on_mount(self):
         self.theme = 'privateai-dark'
+        self.query_one('#thinking').display = False
+        if self.motion != 'disabled':
+            brand = self.query_one('#brand'); brand.styles.opacity = 0.3
+            brand.styles.animate('opacity', 1, duration=0.16 if self.motion == 'full' else 0.08)
         self.query_one('#draft').focus()
         self.query_one('#sidebar').display = self.size.width >= 80
         try:
@@ -116,12 +135,38 @@ class Workspace(App):
         return Static(text, classes='turn', markup=False)
 
     @on(Input.Submitted)
-    def submit(self, event: Input.Submitted):
+    async def submit(self, event: Input.Submitted):
         prompt = event.value.strip()
+        if prompt.startswith('/'):
+            event.input.value = ''; await self.command(prompt); return
         if prompt and not self.busy:
             self.busy = True
             event.input.value = ''
             self.worker_task = self.generate(prompt)
+
+    async def command(self, value):
+        name, _, argument = value.partition(' ')
+        if name == '/stop': self.action_stop(); return
+        if name == '/exit': self.exit(); return
+        if self.busy: self.status('Сначала остановите текущий запрос'); return
+        if name == '/new': await self.action_new_chat()
+        elif name == '/history': self.action_sidebar()
+        elif name == '/theme': self.action_toggle_theme()
+        elif name == '/help': self.status(' · '.join(self.commands))
+        elif name in ('/chat','/code'):
+            self.profile = name[1:]; self.status('Профиль генерации: ' + self.profile)
+        elif name in ('/status','/model'):
+            try:
+                if name == '/status':
+                    s = (await self.client.get('/api/status')).raise_for_status().json()
+                    self.status(f"{s['inference']} · активно: {s['active']} · очередь: {s['queued']}")
+                else:
+                    rows = (await self.client.get('/v1/models')).raise_for_status().json()['data']
+                    models = [r['id'] for r in rows]
+                    if argument in models: self.model = argument
+                    self.status('Модели: ' + ', '.join(models) + ' · выбор: /model ID')
+            except httpx.HTTPError as exc: self.status(str(exc))
+        else: self.status('Неизвестная команда · /help')
 
     def action_stop(self):
         if self.worker_task and self.busy:
@@ -136,10 +181,13 @@ class Workspace(App):
         answer = Static('', classes='reply', markup=False)
         try:
             self.status('Ожидание ответа…')
+            self.query_one('#thinking').display = self.motion == 'full'
             if not self.chat and not list(timeline.query('.reply')):
                 await timeline.remove_children()
             await timeline.mount(self.bubble('user', prompt), answer)
             body = {'stream': True, 'chat_id': self.chat, 'messages': [{'role': 'user', 'content': prompt}]}
+            if self.model: body['model'] = self.model
+            if self.profile == 'code': body['temperature'] = 0.2
             async with self.client.stream('POST', '/v1/chat/completions', json=body) as result:
                 result.raise_for_status()
                 async for line in result.aiter_lines():
@@ -163,6 +211,7 @@ class Workspace(App):
         except (httpx.HTTPError, ValueError) as exc:
             self.status(f'Ошибка: {exc}')
         finally:
+            self.query_one('#thinking').display = False
             self.busy = False
 
 

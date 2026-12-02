@@ -64,7 +64,8 @@ def run(serial):
             adb('shell','input','keyevent','KEYCODE_WAKEUP'); adb('shell','wm','dismiss-keyguard')
             adb('shell','am','start','-W','-n','ai.privateai.mobile/.ChatActivity')
             fill(0,base); fill(1,'demo'); fill(2,secret); tap(find('Войти'))
-            find('Подключено'); fill(0,'AndroidSmoke'); tap(find('Отправить')); find('Ответ сохранён')
+            find('Подключено'); tap(find('Модель')); find('privateai-mock'); find('Температура'); tap(find('Готово'))
+            fill(0,'AndroidSmoke'); tap(find('Отправить')); find('Ответ сохранён')
             find('[Mock Inference]')
             with httpx.Client(base_url=base,trust_env=False) as client:
                 token = client.post('/api/auth/login', json={'name':'demo','password':secret}).json()['access_token']
@@ -74,7 +75,7 @@ def run(serial):
             Path('docs/screenshots/android-chat.png').write_bytes(adb('exec-out','screencap','-p'))
             adb('shell','am','force-stop','ai.privateai.mobile')
             adb('shell','am','start','-n','ai.privateai.mobile/.ChatActivity'); find('История обновлена')
-            tap(find('История')); tap(find('AndroidSmoke')); find('[Mock Inference]'); tap(find('Выйти')); find('Вы вышли')
+            tap(find('История')); fill(0,'Smoke'); tap(find('AndroidSmoke')); find('[Mock Inference]'); tap(find('Выйти')); find('Вы вышли')
             print('Android: login, SSE, second device, Keystore restore, history and logout passed')
         finally:
             adb('reverse','--remove',f'tcp:{port}'); proc.terminate(); proc.wait(10)
