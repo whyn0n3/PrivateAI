@@ -1,4 +1,5 @@
 import os
+import json
 import secrets
 import socket
 import subprocess
@@ -45,6 +46,22 @@ def test_cli_over_loopback(tmp_path, monkeypatch):
             assert b'[Mock Inference]' in output.stdout and b'ping' in output.stdout
             chats = client.get('/api/chats', headers={'Authorization': 'Bearer ' + token}).json()
             assert len(chats) == 1 and chats[0]['title'] == 'ping'
+            def cli(*args, credential=token, check=True):
+                return subprocess.run([*command, '--server', base, *args], capture_output=True,
+                                      env={**os.environ, 'PRIVATEAI_TOKEN': credential, 'PYTHONIOENCODING': 'utf8'},
+                                      check=check, timeout=20)
+
+            assert json.loads(cli('sessions').stdout)[0]['current']
+            assert json.loads(cli('history', '--search', 'PING').stdout)[0]['id'] == chats[0]['id']
+            export = tmp_path / 'export.json'
+            cli('export', chats[0]['id'], str(export))
+            assert json.loads(export.read_text('utf8'))[0]['content'] == 'ping'
+            assert cli('export', chats[0]['id'], str(export), check=False).returncode != 0
+            key = cli('create-key', 'test').stdout.decode().strip()
+            assert json.loads(cli('status', credential=key).stdout)['inference'] == 'mock'
+            key_id = json.loads(cli('keys').stdout)[0]['id']
+            cli('revoke-key', key_id)
+            assert cli('status', credential=key, check=False).returncode != 0
     finally:
         server.terminate()
         server.wait(timeout=10)

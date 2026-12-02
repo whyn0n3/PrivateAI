@@ -4,6 +4,7 @@ import getpass
 import json
 import os
 import sys
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
@@ -42,18 +43,33 @@ def stream(client: httpx.Client, prompt: str, chat: str | None) -> str:
 
 
 def main():
+    if not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding='utf-8')
     parser = argparse.ArgumentParser(prog='privateai', description='PrivateAI · терминальный клиент')
     parser.add_argument('--server', type=address, default=os.getenv('PRIVATEAI_SERVER', 'http://127.0.0.1:8000'))
     commands = parser.add_subparsers(dest='command', required=True)
-    commands.add_parser('login').add_argument('name')
+    login = commands.add_parser('login')
+    login.add_argument('name')
+    login.add_argument('--device', default='PrivateAI CLI')
     commands.add_parser('register').add_argument('name')
-    for name in ('invite', 'history', 'status', 'logout', 'chat'):
+    for name in ('invite', 'status', 'logout', 'chat', 'sessions', 'keys', 'users'):
         commands.add_parser(name)
+    commands.add_parser('history').add_argument('--search', default='')
+    for name in ('revoke-session', 'revoke-key'):
+        commands.add_parser(name).add_argument('id', type=public_id)
+    for name in ('block', 'unblock'):
+        commands.add_parser(name).add_argument('user_id', type=int)
+    create = commands.add_parser('create-key')
+    create.add_argument('label')
+    create.add_argument('--days', type=int, default=30)
+    export = commands.add_parser('export')
+    export.add_argument('chat_id', type=public_id)
+    export.add_argument('file', type=Path)
     ask = commands.add_parser('ask')
     commands.add_parser('tui').add_argument('--motion', choices=['full', 'reduced', 'disabled'], default='full')
     ask.add_argument('prompt')
     ask.add_argument('--chat-id')
-    commands.add_parser('show').add_argument('chat_id')
+    commands.add_parser('show').add_argument('chat_id', type=public_id)
     args = parser.parse_args()
     service = 'PrivateAI:' + args.server
     try:
@@ -62,6 +78,8 @@ def main():
                 body = {'name': args.name, 'password': getpass.getpass('Пароль: ')}
                 if args.command == 'register':
                     body['invite'] = getpass.getpass('Приглашение: ')
+                else:
+                    body['device'] = args.device
                 result = client.post('/api/auth/' + args.command, json=body).raise_for_status().json()
                 if args.command == 'login':
                     keyring.set_password(service, 'session', result['access_token'])
@@ -98,14 +116,39 @@ def main():
                 print('Сессия отозвана.')
             elif args.command == 'invite':
                 print(client.post('/api/admin/invites').raise_for_status().json()['invite'])
+            elif args.command == 'create-key':
+                result = client.post('/api/keys', json={'label': args.label, 'days': args.days}).raise_for_status()
+                print(result.json()['key'])
+            elif args.command in ('revoke-key', 'revoke-session'):
+                path = '/api/keys/' if args.command == 'revoke-key' else '/api/auth/sessions/'
+                client.delete(path + args.id).raise_for_status()
+                print('Доступ отозван.')
+            elif args.command in ('block', 'unblock'):
+                client.patch(f'/api/admin/users/{args.user_id}', json={'blocked': args.command == 'block'}).raise_for_status()
+                print('Статус аккаунта обновлён.')
+            elif args.command == 'export':
+                messages = client.get('/api/chats/' + args.chat_id).raise_for_status().json()
+                with args.file.open('x', encoding='utf8') as output:
+                    json.dump(messages, output, ensure_ascii=False, indent=2)
+                print('Диалог экспортирован.')
             else:
                 route = {'status': '/api/status', 'history': '/api/chats',
+                         'sessions': '/api/auth/sessions', 'keys': '/api/keys', 'users': '/api/admin/users',
                          'show': '/api/chats/' + getattr(args, 'chat_id', '')}[args.command]
-                print(visible(json.dumps(client.get(route).raise_for_status().json(), ensure_ascii=False, indent=2)))
+                result = client.get(route).raise_for_status().json()
+                if args.command == 'history' and args.search:
+                    result = [r for r in result if args.search.casefold() in r['title'].casefold()]
+                print(visible(json.dumps(result, ensure_ascii=False, indent=2)))
     except (KeyboardInterrupt, EOFError):
         sys.exit(130)
-    except (httpx.HTTPError, ValueError, keyring.errors.KeyringError) as exc:
+    except (OSError, httpx.HTTPError, ValueError, keyring.errors.KeyringError) as exc:
         sys.exit(visible(str(exc)))
+
+
+def public_id(value: str) -> str:
+    if len(value) != 32 or any(c not in '0123456789abcdef' for c in value):
+        raise argparse.ArgumentTypeError('Нужен полный ID из списка')
+    return value
 
 
 if __name__ == '__main__':
