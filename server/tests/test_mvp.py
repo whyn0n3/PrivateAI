@@ -67,6 +67,40 @@ def test_mock_rejected_in_production(monkeypatch):
         pass
 
 
+def test_chat_token_budget_before_sse(client, monkeypatch):
+    import httpx
+    import json
+    from server.store import digest
+
+    token = secrets.token_urlsafe()
+    with database() as db:
+        db.execute("INSERT INTO users(id,name,password) VALUES(1,'demo','unused')")
+        db.execute('INSERT INTO sessions(hash,owner,expires) VALUES(?,1,unixepoch()+60)', (digest(token),))
+    client.headers['Authorization'] = 'Bearer ' + token
+    engine = app.state.engine
+    prompts = []
+    def backend(request):
+        messages = json.loads(request.content)['messages']
+        if request.url.path.endswith('/input_tokens'):
+            return httpx.Response(200, json={'input_tokens': sum(len(m['content']) + 1 for m in messages)})
+        prompts.append(messages)
+        return httpx.Response(200, text='data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n')
+
+    monkeypatch.setattr(engine, 'client', httpx.AsyncClient(base_url='http://engine', transport=httpx.MockTransport(backend)))
+    monkeypatch.setattr(engine, 'context_size', 9, raising=False)
+    body = {'messages': [{'role': 'user', 'content': 'first'}], 'max_tokens': 3}
+    chat = client.post('/v1/chat/completions', json=body).raise_for_status().json()['chat_id']
+    body.update(chat_id=chat, stream=True)
+    assert '[DONE]' in client.post('/v1/chat/completions', json=body).raise_for_status().text
+    assert prompts == [body['messages'], body['messages']]
+    body['max_tokens'] += 1
+    for stream in (False, True):
+        response = client.post('/v1/chat/completions', json={**body, 'stream': stream})
+        assert response.status_code == 422 and 'x-chat-id' not in response.headers
+    assert len(prompts) == 2 and len(client.get('/api/chats/' + chat).json()) == 4
+    asyncio.run(engine.client.aclose())
+
+
 def test_devices_keys_and_block(client):
     pw = secrets.token_urlsafe(16)
     with database() as db:

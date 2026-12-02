@@ -11,6 +11,10 @@ class InferenceError(Exception):
     """Backend response cannot be used; never expose prompts in errors."""
 
 
+class ContextTooLong(Exception):
+    """The prompt and reserved output cannot fit in one slot."""
+
+
 class Inference:
     def __init__(self):
         self.mode = os.getenv('PRIVATEAI_INFERENCE')
@@ -20,6 +24,9 @@ class Inference:
             self.model = 'privateai-mock'
         elif self.mode == 'llama.cpp' and self.backend_model:
             self.model = 'privateai-chat'
+            self.context_size = int(os.getenv('PRIVATEAI_CONTEXT', '4096'))
+            if self.context_size < 1:
+                raise RuntimeError('PRIVATEAI_CONTEXT должен совпадать с размером контекста слота')
             url = os.getenv('PRIVATEAI_ENGINE_URL', 'http://127.0.0.1:8080')
             parsed = urlsplit(url)
             if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or parsed.password:
@@ -37,6 +44,35 @@ class Inference:
             return any(m['id'] == self.backend_model for m in result.json()['data'])
         except (httpx.HTTPError, ValueError, TypeError, KeyError):
             return False
+
+    async def fit_chat(self, messages: list[dict], max_tokens: int, continuation: bool) -> list[dict]:
+        if self.client is None:
+            return messages
+        # Only historical turns may be discarded. Preserve initial system instructions.
+        prefix = 0
+        while prefix < len(messages) and messages[prefix]['role'] == 'system':
+            prefix += 1
+        starts = [prefix]
+        if continuation:
+            starts.extend(i for i in range(prefix + 1, len(messages)) if messages[i]['role'] == 'user')
+            if messages[prefix]['role'] == 'assistant':
+                starts.pop(0)
+        # At most 32 input messages; usually the first candidate already fits.
+        try:
+            async with asyncio.timeout(15):
+                for start in starts:
+                    candidate = messages[:prefix] + messages[start:]
+                    response = await self.client.post('/v1/chat/completions/input_tokens',
+                        json={'model': self.backend_model, 'messages': candidate})
+                    response.raise_for_status()
+                    count = response.json()['input_tokens']
+                    if type(count) is not int or count < 1:
+                        raise InferenceError()
+                    if count + max_tokens <= self.context_size:
+                        return candidate
+        except (httpx.HTTPError, KeyError, ValueError, TypeError, TimeoutError) as exc:
+            raise InferenceError() from exc
+        raise ContextTooLong()
 
     async def fragments(self, messages: list[dict], temperature: float, max_tokens: int) -> AsyncIterator[str]:
         if self.client is None:

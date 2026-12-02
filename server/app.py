@@ -27,7 +27,7 @@ from .vision import router as vision_router
 from .releases import router as releases_router
 from .monitoring import router as monitoring_router
 from .body_limit import BodyLimit
-from .inference import Inference, InferenceError
+from .inference import ContextTooLong, Inference, InferenceError
 from .store import database, digest, initialize, new_token, passwords
 
 
@@ -289,7 +289,7 @@ async def complete(data: Completion, request: Request, user: User, token: Token)
     prompt = data.messages[-1].content
     meta = {'id': f'chatcmpl-{uuid4().hex}', 'model': engine.model, 'created': int(time.time())}
 
-    def fragments():
+    async def prepare_context():
         with database() as db:
             identity(db, token)
         context = [m.model_dump() for m in data.messages]
@@ -303,7 +303,12 @@ async def complete(data: Completion, request: Request, user: User, token: Token)
                     if remaining < 0:
                         break
                     context.insert(0, dict(row))
-        return engine.fragments(context, data.temperature, data.max_tokens)
+        try:
+            return await engine.fit_chat(context, data.max_tokens, data.chat_id is not None)
+        except ContextTooLong as exc:
+            raise HTTPException(422, 'Запрос и резерв ответа превышают контекст модели') from exc
+        except InferenceError as exc:
+            raise HTTPException(502, 'Движок не смог подсчитать токены') from exc
 
     def save(answer: str):
         with database() as db:
@@ -319,8 +324,9 @@ async def complete(data: Completion, request: Request, user: User, token: Token)
     slot = app.state.queue.slot(user['id'], request)
     if not data.stream:
         async with slot as waited:
+            context = await prepare_context()
             try:
-                async with aclosing(fragments()) as source:
+                async with aclosing(engine.fragments(context, data.temperature, data.max_tokens)) as source:
                     answer = ''.join([part async for part in source])
             except InferenceError as exc:
                 raise HTTPException(502, 'Сбой генерации') from exc
@@ -332,11 +338,11 @@ async def complete(data: Completion, request: Request, user: User, token: Token)
         choice = {'index': 0, 'delta': delta, 'finish_reason': finish}
         return 'data: ' + json.dumps({**meta, 'object': 'chat.completion.chunk', 'choices': [choice]}) + '\n\n'
 
-    async def stream():
+    async def stream(context):
         yield event({'role': 'assistant'})
         parts = []
         try:
-            async with aclosing(fragments()) as source:
+            async with aclosing(engine.fragments(context, data.temperature, data.max_tokens)) as source:
                 async for part in source:
                     if await request.is_disconnected():
                         return
@@ -353,8 +359,9 @@ async def complete(data: Completion, request: Request, user: User, token: Token)
     class QueuedStream(StreamingResponse):
         async def __call__(self, scope, receive, send):
             async with slot as waited:
+                self.body_iterator = stream(await prepare_context())
                 self.headers['X-Queue-Wait-Ms'] = f'{waited*1000:.3f}'
                 await super().__call__(scope, receive, send)
 
-    return QueuedStream(stream(), media_type='text/event-stream', headers={
+    return QueuedStream(iter(()), media_type='text/event-stream', headers={
         'X-Chat-ID': chat, 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
