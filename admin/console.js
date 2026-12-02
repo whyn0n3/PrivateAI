@@ -97,6 +97,21 @@ byId('login').onsubmit = async event => {
 };
 byId('filter').oninput = render;
 byId('refresh').onclick = () => refresh().catch(() => {});
+const accountDialog = byId('account-dialog'), accountForm = byId('account-form');
+byId('new-account').onclick = () => { byId('account-result').textContent = ''; accountDialog.showModal(); };
+byId('cancel-account').onclick = () => accountDialog.close();
+accountDialog.onclose = () => accountForm.reset();
+accountForm.onsubmit = async event => {
+  event.preventDefault();
+  const data = Object.fromEntries(new FormData(accountForm));
+  accountForm.elements.password.value = '';
+  const submit = accountForm.querySelector('[type=submit]'); submit.disabled = true;
+  try {
+    await api('/api/admin/users', 'POST', data);
+    accountDialog.close(); await refresh(); notice('Пользователь создан');
+  } catch (error) { byId('account-result').textContent = error.message; }
+  finally { submit.disabled = false; }
+};
 const sections = [ ['Обновить обзор','refresh'], ['Поиск пользователей','filter'], ['Ошибки HTTP','errors'],
   ['Резервная копия','backup'], ['Процессор, память и диск','telemetry'] ];
 function renderCommands() {

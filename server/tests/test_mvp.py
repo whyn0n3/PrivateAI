@@ -94,6 +94,8 @@ def test_backup_receipt_is_admin_only(client):
         access = client.post('/api/auth/login', json={'name':name,'password':password}).raise_for_status().json()
         client.headers['Authorization'] = 'Bearer '+access['access_token']
         assert client.get('/api/admin/backup').status_code == expected
+        created = client.post('/api/admin/users', json={'name':'new-account','password':password})
+        assert created.status_code == (201 if name == 'owner' else 403)
     assert client.get('/api/admin/backup').json() == {'latest':None}
     record('sqlite', 4096)
     row = client.get('/api/admin/backup').json()['latest']

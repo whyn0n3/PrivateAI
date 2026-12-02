@@ -7,6 +7,11 @@
 <p id="residency">Состояние модели неизвестно</p>
 <button id="open-commands" aria-haspopup="dialog">Команды · Ctrl+K</button>
 <p id="request-counts">Нет данных о запросах</p>
+<button id="new-account" aria-haspopup="dialog">Создать пользователя</button>
+<dialog id="account-dialog" aria-labelledby="account-title"><form id="account-form"><h2 id="account-title">Новый пользователь</h2>
+<label>Имя новой учётной записи<input name="name" required maxlength="64" autocomplete="off"></label>
+<label>Пароль новой учётной записи<input name="password" required minlength="12" maxlength="128" type="password" autocomplete="new-password"></label>
+<p>Будет создан обычный пользователь без прав администратора.</p><button type="button" id="cancel-account">Отмена</button> <button type="submit" class="primary">Создать</button><p id="account-result" aria-live="polite"></p></form></dialog>
 <details><summary>История производительности</summary>
 <label for="performance-series">Показатель</label>
 <select id="performance-series"><option value="ram">RAM, %</option><option value="temperature">Температура GPU 0, °C</option><option value="speed">Скорость генерации, токенов/с</option></select>

@@ -172,6 +172,22 @@ async def register(data: Registration, request: Request):
     return {'name': data.name}
 
 
+@app.post('/api/admin/users', status_code=201)
+async def create_account(data: Credentials, token: Token):
+    with database() as db:
+        administrator(db, token)
+    async with app.state.password_slots:
+        hashed = await run_in_threadpool(passwords.hash, data.password.get_secret_value())
+    with database() as db:
+        db.execute('BEGIN IMMEDIATE')
+        administrator(db, token)
+        try:
+            db.execute('INSERT INTO users(name,password) VALUES(?,?)', (data.name, hashed))
+        except (sqlite3.IntegrityError, UniqueViolation) as exc:
+            raise HTTPException(409, 'Имя занято') from exc
+    return {'name': data.name}
+
+
 @app.post('/api/auth/login')
 async def login(data: Login, request: Request):
     admission(request)
