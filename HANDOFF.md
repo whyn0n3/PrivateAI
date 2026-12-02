@@ -1,4 +1,5 @@
 # Продолжение
+База `79d81ec`; новый режим «По цели» отделён от существующего статического маршрута. Проверки: `python -m tests.computer_route --dynamic` и `python -m tests.computer_route`. Открытые критерии всех разделов перечислены в docs/COMPLIANCE.md.
 После `5a6db6b` добавлены per-user queue_limit и управление доступом в панели. Команды приёмки `python -m pytest -q` и `python -m tests.admin_browser`. Проверить удалённый запуск на актуальном HEAD, не путать отмену устаревшего run с ошибкой теста.
 После `05d22d8`: секция CPU/RAM/диск, `deploy/bootstrap.sh` и `deploy/update.sh`. Не запускайте `--apply` на рабочей станции. Приёмка на целевом сервере описана в docs/SERVER_SETUP.md.
 Клиентские изменения: docs/CLI_SETUP.md и docs/ANDROID_BUILD.md. Проверки `python -m pytest -q cli/tests/test_tui.py`, `python -m tests.android_emulator emulator-5586`. Артефакт release Android без подписи владельца.

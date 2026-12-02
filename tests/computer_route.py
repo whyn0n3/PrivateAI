@@ -17,7 +17,7 @@ from cli.computer import panel
 from server.store import database, digest, initialize
 
 
-def run():
+def run(dynamic=False):
     title = 'PrivateAI Route QA ' + uuid4().hex
     with tempfile.TemporaryDirectory() as tmp:
         marker = Path(tmp) / 'value.txt'
@@ -54,11 +54,13 @@ $b.Add_Click({[IO.File]::WriteAllText($env:QA_MARKER,$e.Text)})
                     else: buttons['Окна'].invoke()
                 elif stage == 1 and len(elements.cget('values')) >= 2:
                     entry = next(w for w in all_widgets if type(w) is ttk.Entry)
-                    for label,goal in [('Edit · Input','RouteValue'),('Button · Apply','Подтвердить')]:
+                    grants = [('Edit · Input','RouteValue'),('Button · Apply','Подтвердить')]
+                    for label,goal in (reversed(grants) if dynamic else grants):
                         index = next(i for i,s in enumerate(elements.cget('values')) if label in s)
                         elements.current(index); entry.delete(0,'end'); entry.insert(0,goal); buttons['+ Шаг'].invoke()
-                    buttons['Запустить маршрут'].invoke(); stage=2
-                elif stage == 2 and any('Маршрут завершён: 2' in str(w.cget('text')) for w in all_widgets if isinstance(w,ttk.Label)):
+                    if dynamic: entry.delete(0,'end'); entry.insert(0,'Заполнить и подтвердить форму')
+                    buttons['По цели' if dynamic else 'Запустить маршрут'].invoke(); stage=2
+                elif stage == 2 and any(('Проверено: 2' if dynamic else 'Маршрут завершён: 2') in str(w.cget('text')) for w in all_widgets if isinstance(w,ttk.Label)):
                     assert marker.read_text('utf-8-sig') == 'RouteValue'; stage=3; buttons['Стоп'].invoke(); return
                 root.after(100,drive)
             except Exception as exc:
@@ -74,4 +76,4 @@ $b.Add_Click({[IO.File]::WriteAllText($env:QA_MARKER,$e.Text)})
 
 
 if __name__ == '__main__':
-    mp.freeze_support(); run()
+    mp.freeze_support(); run('--dynamic' in sys.argv)

@@ -110,6 +110,19 @@ def propose(channel, server, token, goal, target, verified):
         channel.close()
 
 
+def choose(channel, server, token, body):
+    import httpx
+    from shared.computer import DecideTurn, Select, decision_parser
+    try:
+        turn = DecideTurn.model_validate(body)
+        with httpx.Client(base_url=server, trust_env=False, timeout=30, headers={'Authorization':'Bearer '+token}) as client:
+            result = decision_parser.validate_python(client.post('/api/agent/computer/decide',json=body).raise_for_status().json())
+            if isinstance(result,Select) and result.grant not in turn.remaining(): raise ValueError('Цель не разрешена')
+            channel.send((True,result.model_dump()))
+    except Exception as exc: channel.send((False,str(exc)))
+    finally: channel.close()
+
+
 def panel(server=None, token=None):
     if os.name != 'nt':
         raise ValueError('Для Computer Use требуется Windows')
@@ -156,6 +169,9 @@ def panel(server=None, token=None):
     sequence = []
     step_number = 0
     running_sequence = False
+    objective = ''
+    verified_order = []
+    selected_grant = 0
     windows, items, borders = [], [], []
     status = tk.StringVar(value='Выберите одно окно')
     clock = tk.StringVar()
@@ -174,7 +190,8 @@ def panel(server=None, token=None):
     bar = ttk.Frame(root); bar.pack(fill='x')
 
     def discard_sequence():
-        nonlocal running_sequence, step_number, plan
+        nonlocal running_sequence, step_number, plan, objective
+        objective = ''; verified_order.clear()
         running_sequence = False; step_number = 0; plan = None
         sequence.clear(); sequence_status.set('Маршрут пуст')
 
@@ -199,21 +216,36 @@ def panel(server=None, token=None):
         deadline = time.monotonic()+35; process.start(); sender.close()
 
     def next_step():
-        nonlocal plan, step_number, running_sequence
+        nonlocal receiver, process, pending, deadline
         if not running_sequence or paused or stopped.is_set(): return
+        if objective:
+            body = {'goal':objective,'grants':[{'kind':target[1],'name':target[2],'instruction':goal} for _,target,goal in sequence],
+                    'verified_order':list(verified_order)}
+            receiver,sender = context.Pipe(duplex=False)
+            pending='choose'; deadline=time.monotonic()+35; status.set('Планирование следующего действия')
+            process=context.Process(target=choose,args=(sender,server,token,body),daemon=True); process.start(); sender.close()
+            return
         if step_number == len(sequence):
             count = len(sequence); discard_sequence(); status.set(f'Маршрут завершён: {count} шагов'); return
-        window, target, goal = sequence[step_number]
+        begin_grant(step_number+1)
+
+    def begin_grant(index):
+        nonlocal plan, step_number, selected_grant
+        selected_grant = index
+        window, target, goal = sequence[index-1]
         step_number += 1
         plan = (window[:2], target, goal)
         sequence_status.set(f'Шаг {step_number}/{len(sequence)} · {window[2]} · {target[2]}')
         launch_model(False)
 
-    def run_sequence():
-        nonlocal running_sequence
+    def run_sequence(dynamic=False):
+        nonlocal running_sequence, objective
         if paused or process or not sequence or running_sequence: return
+        goal = text.get().strip() if dynamic else ''
+        if dynamic and not 1 <= len(goal) <= 512: status.set('Введите общую цель'); return
         summary = '\n'.join(f'{i}. {w[2]} · {t[1]} {t[2]}: {g}' for i,(w,t,g) in enumerate(sequence,1))
-        if not messagebox.askyesno('Разрешить маршрут?', f'Сервер: {server}\nПередаются тип, имя элемента и задача каждого шага.\n\n{summary}', parent=root): return
+        if not messagebox.askyesno('Разрешить маршрут?', f'Сервер: {server}\nЦель: {goal or "По порядку"}\nПередаются тип, имя элемента и задача каждого шага.\n\n{summary}', parent=root): return
+        objective = goal
         running_sequence = True; next_step()
 
     def clear_borders():
@@ -320,10 +352,15 @@ def panel(server=None, token=None):
                 windows[:] = data; window_box.set(''); window_box.configure(values=[f'{w[2]} · {w[1]}' for w in data]); status.set('Выберите окно')
             elif ok and pending == 'inspect':
                 items[:] = data; item_box.configure(values=[f'{i+1}. {v[1]} · {v[2]}' for i,v in enumerate(data)]); status.set(f'Найдено элементов: {len(data)}')
+            elif ok and pending == 'choose' and running_sequence:
+                if data['tool'] == 'finish':
+                    count=len(verified_order); report=data['report']; discard_sequence(); status.set(f'Проверено: {count}. {report}')
+                elif 1 <= data['grant'] <= len(sequence) and data['grant'] not in verified_order: begin_grant(data['grant'])
+                else: discard_sequence(); status.set('Не разрешён выбор цели')
             elif ok and pending in ('plan', 'report'):
                 if running_sequence:
                     if pending == 'report' and data['tool'] == 'finish':
-                        status.set(data['report']); next_step()
+                        verified_order.append(selected_grant); status.set(data['report']); next_step()
                     elif data['tool'] == 'finish':
                         discard_sequence(); status.set('Модель не предложила действие: '+data['report'])
                     else:
@@ -351,7 +388,7 @@ def panel(server=None, token=None):
 
     def run_proposal(data):
         nonlocal process, receiver, pending, deadline
-        window, target, goal = sequence[step_number-1]
+        window, target, goal = sequence[selected_grant-1]
         op = data['tool']; value = data.get('text','')
         detail = f'{window[2]} · {target[1]} {target[2]}\nЗадача: {goal}\n{op}: {value}'
         if not messagebox.askyesno('Разрешить действие?',detail,parent=root):
@@ -378,6 +415,7 @@ def panel(server=None, token=None):
         route_bar = ttk.Frame(root); route_bar.pack(fill='x',pady=4)
         ttk.Button(route_bar,text='+ Шаг',command=add_step).pack(side='left')
         ttk.Button(route_bar,text='Запустить маршрут',command=run_sequence).pack(side='left')
+        ttk.Button(route_bar,text='По цели',command=lambda: run_sequence(True)).pack(side='left')
         ttk.Button(route_bar,text='Сброс',command=lambda: (cancel(),discard_sequence())).pack(side='left')
         ttk.Label(root,textvariable=sequence_status).pack(fill='x')
     root.protocol('WM_DELETE_WINDOW', stop); root.after(0,tick); root.after(20,lambda: start('windows')); root.mainloop()
