@@ -4,7 +4,7 @@
 
 PrivateAI соединяет Windows-терминал и Android с вашим сервером `llama.cpp`. Один аккаунт видит свои диалоги на обоих устройствах. Доступ к рабочему столу и файлам подтверждается на компьютере: сервер не может запустить локальный инструмент сам.
 
-**Предварительная версия `v0.1.0-beta.1`** · [Состав и ограничения](docs/releases/v0.1.0-beta.1.md) · [Релизы](https://github.com/whyn0n3/PrivateAI/releases) · [Матрица готовности](docs/COMPLIANCE.md). Тестовая поставка содержит EXE без Authenticode и устанавливаемый debug APK. Испытания целевой модели на A5000 ещё не выполнены.
+**[PrivateAI Obsidian v0.1.0-beta.2](https://github.com/whyn0n3/PrivateAI/releases/tag/v0.1.0-beta.2)** · [Состав и ограничения](docs/releases/v0.1.0-beta.2.md) · [Развёртывание на A5000](docs/FIRST_SERVER.md) · [Матрица готовности](docs/COMPLIANCE.md). Предварительная поставка содержит EXE без Authenticode и устанавливаемый debug APK. Испытания целевой модели на A5000 ещё не выполнены.
 
 | Хочу… | С чего начать |
 |---|---|
@@ -14,7 +14,7 @@ PrivateAI соединяет Windows-терминал и Android с вашим �
 | Обслуживать установку | [Консоль](docs/ADMIN_GUIDE.md) · [База и восстановление](docs/POSTGRES.md) · [Диагностика](docs/TROUBLESHOOTING.md) |
 | Проверить код и сборку | [Разработка](docs/DEVELOPMENT.md) · [API](docs/API.md) · [Лицензии](docs/DEPENDENCIES.md) · [Процедура выпуска](docs/RELEASE.md) |
 
-### PrivateAI Obsidian · кандидат beta.2
+### PrivateAI Obsidian · beta.2
 
 [Описание обновления](docs/releases/v0.1.0-beta.2.md) · [Дизайн-система](DESIGN_SYSTEM.md) · [PR №2](https://github.com/whyn0n3/PrivateAI/pull/2)
 

@@ -1,9 +1,10 @@
 # Установка PrivateAI в Windows
-1. Войдите в GitHub под аккаунтом с доступом к [приватному репозиторию](https://github.com/whyn0n3/PrivateAI). В PR №1 откройте успешную проверку **текущего коммита**, затем Summary → Artifacts → `PrivateAI-Windows-x64`. Если артефакт истёк, используйте более новый проверенный запуск или [локальную сборку](CLI_BUILD.md).
-2. Распакуйте ZIP в отдельную пользовательскую папку. Откройте в ней PowerShell. До запуска сравните SHA-256:
+1. Скачайте `PrivateAI-Windows-x64-unsigned.exe` и `SHA256SUMS` со страницы [Obsidian beta.2](https://github.com/whyn0n3/PrivateAI/releases/tag/v0.1.0-beta.2) в отдельную пользовательскую папку.
+2. Откройте в ней PowerShell. Сверьте SHA-256 именно для этого EXE и переименуйте проверенный файл для команд ниже:
    ```powershell
-   $expected = ((Get-Content .\SHA256SUMS -TotalCount 1) -split '\s+')[0]
-   if ((Get-FileHash .\PrivateAI-Windows-x64.exe).Hash -ne $expected) { throw 'Контрольная сумма не совпала' }
+   $line = @(Select-String -Path .\SHA256SUMS -Pattern '^([0-9a-f]{64})  PrivateAI-Windows-x64-unsigned\.exe$')
+   if ($line.Count -ne 1 -or (Get-FileHash .\PrivateAI-Windows-x64-unsigned.exe).Hash -ne $line[0].Matches[0].Groups[1].Value) { throw 'Контрольная сумма не совпала' }
+   Rename-Item .\PrivateAI-Windows-x64-unsigned.exe PrivateAI-Windows-x64.exe
    .\PrivateAI-Windows-x64.exe --help
    ```
    SHA из архива проверяет целостность. Происхождение проверяйте по репозиторию, SHA коммита и успешному run. Артефакт PR не имеет подписи владельца. Для подписанного выпуска дополнительно проверьте `Get-AuthenticodeSignature .\PrivateAI-Windows-x64.exe` и издателя. Программа не требует установки Python и прав администратора.
