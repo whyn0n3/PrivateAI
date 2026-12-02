@@ -1,4 +1,5 @@
 # Продолжение
+После `1683fad` добавлен `vision` для выбранного скриншота, серверная конфигурация — docs/MODEL_SETUP.md. Реальный мультимодальный ответ и публичный TLS всё ещё требуют стенда. Ветка `feature/controlled-automation`.
 После `b34a37e` подготовлен deploy/ и Android CI. Для Ubuntu с готовым приватным llama.cpp см. docs/SERVER_SETUP.md, перед публикацией — docs/SECURITY_AUDIT.md. `/ready` должен возвращать 503 при отсутствии модели. Локальная проверка EXE с Docker: 33 pytest прошли.
 После `d02fd22`: `code --save-task`, `resume ID`, `--trust run_tests/inspect_workspace`. Для проверки запустить `python -m pytest -q cli/tests/test_checkpoint.py`. Не переносить доверие через перезапуск процесса.
 Ветка `feature/controlled-automation`, база `9b8108e`. `computer --model` запрашивает нативное предложение для выбранного контрола; команды и подтверждения в docs/COMPUTER_USE.md. Приёмка настоящих весов и свободной многооконной автоматизации остаётся открытой.

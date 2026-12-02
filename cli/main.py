@@ -66,6 +66,9 @@ def main():
     export.add_argument('chat_id', type=public_id)
     export.add_argument('file', type=Path)
     ask = commands.add_parser('ask')
+    vision = commands.add_parser('vision',help='Анализ выбранного скриншота с локальным предпросмотром')
+    vision.add_argument('file',type=Path)
+    vision.add_argument('question')
     agent = commands.add_parser('agent', help='Анализ выбранных TXT/Markdown в режиме чтения')
     agent.add_argument('goal')
     agent.add_argument('files', type=Path, nargs='+')
@@ -141,6 +144,9 @@ def main():
                     else:
                         project(client, args.workspace, args.files, args.goal, console=Console(), **options,
                                 approve=lambda question: input(question + ' [да/нет] ').strip().casefold() == 'да')
+            elif args.command == 'vision':
+                from cli.vision import analyze
+                print(visible(analyze(client, args.file, args.question)))
             elif args.command == 'agent':
                 from cli.agent import analyze, snapshot
                 documents = snapshot(args.files)

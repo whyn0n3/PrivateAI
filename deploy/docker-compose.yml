@@ -16,6 +16,7 @@ services:
       PRIVATEAI_INFERENCE: llama.cpp
       PRIVATEAI_ENGINE_URL: ${PRIVATEAI_ENGINE_URL:?Specify a private llama-server URL}
       PRIVATEAI_MODEL: ${PRIVATEAI_MODEL:?Specify the loaded model alias}
+      PRIVATEAI_VISION: ${PRIVATEAI_VISION:-0}
     extra_hosts: [host.docker.internal:host-gateway]
     volumes: [database:/data]
     healthcheck:

@@ -5,3 +5,4 @@ textual==8.2.8
 pydantic==2.14.4
 pywinauto==0.6.9; sys_platform == 'win32'
 playwright==1.65.3
+pillow==13.0.0
