@@ -16,10 +16,11 @@ from .language import text as tr
 class ProjectWorkspace(App):
     TITLE = tr('PrivateAI · Проект', 'PrivateAI · Project')
     CSS = '''
-    Screen { background: #080b12; }
-    #heading { height: 3; padding: 1 2 0 2; color: #22d3ee; text-style: bold; }
-    RichLog { background: #111827; padding: 1 2; margin: 0 1; }
-    #question { height: auto; min-height: 2; padding: 0 2; color: #f8fafc; }
+    Screen { background: #0a0b0e; color: #f1f1f4; }
+    #heading { height: 3; padding: 1 2 0 2; color: #a99af8; text-style: bold; }
+    #context { height: auto; max-height: 4; padding: 0 2; color: #92949f; }
+    RichLog { background: #14161c; padding: 1 2; margin: 1; }
+    #question { height: auto; min-height: 2; padding: 0 2; color: #f1f1f4; }
     Horizontal { height: 3; margin: 0 1; }
     #activity { height: 1; }
     #elapsed { height: 1; margin: 0 2; }
@@ -41,7 +42,8 @@ class ProjectWorkspace(App):
         self.state_label = 'Pending'
 
     def compose(self) -> ComposeResult:
-        yield Static(tr('◈   PRIVATE AI   /   РАБОТА С ПРОЕКТОМ','◈   PRIVATE AI   /   PROJECT'), id='heading')
+        yield Static('◈  PrivateAI   /   Agent', id='heading')
+        yield Static(f'{self.root_path.name}   /   {self.goal}', id='context', markup=False)
         yield RichLog(wrap=True, markup=False, highlight=False, max_lines=10000)
         yield Static('', id='elapsed', markup=False)
         yield LoadingIndicator(id='activity')
