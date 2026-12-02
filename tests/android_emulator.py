@@ -97,6 +97,10 @@ def run(serial, vision=False):
                 assert len(client_history(base,token)) == 1
                 print('Android Vision: system picker, preview, consent, Mock size and unchanged history passed')
             adb('shell','am','force-stop','ai.privateai.mobile')
+            adb('reverse','--remove',f'tcp:{port}')
+            adb('shell','am','start','-n','ai.privateai.mobile/.ChatActivity'); find('Офлайн · сохранённая история')
+            tap(find('История')); tap(find('AndroidSmoke')); find('Офлайн · локальная копия'); find('[Mock Inference]')
+            adb('reverse',f'tcp:{port}',f'tcp:{port}'); adb('shell','am','force-stop','ai.privateai.mobile')
             adb('shell','am','start','-n','ai.privateai.mobile/.ChatActivity'); find('История обновлена')
             tap(find('История')); fill(0,'Smoke'); tap(find('Изменить')); fill(0,'AndroidSmokeRenamed',replace=True); tap(find('Сохранить')); find('Название сохранено')
             assert client_history(base,token)[0]['title'].endswith('Renamed')

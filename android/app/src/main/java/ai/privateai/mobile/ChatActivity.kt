@@ -56,6 +56,7 @@ class ChatState(application: Application) : AndroidViewModel(application) {
     private var token = ""
     private var base = ""
     var online by mutableStateOf(false); private set
+    var offline by mutableStateOf(false); private set
     var busy by mutableStateOf(false); private set
     var notice by mutableStateOf("Подключите свой сервер"); private set
     var chat by mutableStateOf<String?>(null); private set
@@ -111,7 +112,7 @@ class ChatState(application: Application) : AndroidViewModel(application) {
 
     private fun clearSession() {
         vault.clear(); token = ""; online = false; chat = null; lines.clear(); history.clear()
-        models.clear(); model = ""; removeAttachment(); visionReport = null
+        models.clear(); model = ""; removeAttachment(); visionReport = null; offline = false
     }
 
     private fun operation(block: suspend () -> Unit) {
@@ -146,18 +147,27 @@ class ChatState(application: Application) : AndroidViewModel(application) {
         require(url.isHttps || url.host in setOf("127.0.0.1", "10.0.2.2")) { "Нужен HTTPS" }
         base = url.toString().trimEnd('/')
         val result = JSONObject(fetch("/api/auth/login", JSONObject().put("name", name).put("password", password).put("device", "PrivateAI Android")))
-        token = result.getString("access_token"); vault.save(base, token); online = true; notice = "Подключено"; loadHistory()
+        vault.clearCache(); token = result.getString("access_token"); vault.save(base, token); online = true; notice = "Подключено"; loadHistory()
     }
 
     private suspend fun loadHistory() {
-        val data = JSONArray(fetch("/api/chats"))
+        val data = try {
+            JSONArray(fetch("/api/chats")).also { offline = false }
+        } catch (error: java.io.IOException) {
+            offline = true
+            JSONArray(withContext(Dispatchers.IO) { vault.cacheGet("index") } ?: "[]")
+        }
         history.clear()
         repeat(data.length()) { val row = data.getJSONObject(it); history.add(Conversation(row.getString("id"), row.getString("title"))) }
+        if (offline) return
+        val recent = JSONArray(); repeat(minOf(50,data.length())) { recent.put(data.getJSONObject(it)) }
+        val ids = history.take(50).map { it.id }.toSet()
+        withContext(Dispatchers.IO) { vault.keepChats(ids); vault.cachePut("index", recent.toString()) }
         val available = JSONObject(fetch("/v1/models")).getJSONArray("data")
         models.clear(); repeat(available.length()) { models.add(available.getJSONObject(it).getString("id")) }
         if (model !in models) model = models.firstOrNull().orEmpty()
     }
-    fun refresh() = operation { loadHistory(); notice = "История обновлена" }
+    fun refresh() = operation { loadHistory(); notice = if (offline) "Офлайн · сохранённая история" else "История обновлена" }
     fun rename(id: String, title: String) = operation {
         fetch("/api/chats/$id",JSONObject().put("title",title.trim()),"PATCH"); loadHistory(); notice = "Название сохранено"
     }
@@ -167,9 +177,15 @@ class ChatState(application: Application) : AndroidViewModel(application) {
         loadHistory(); notice = "Диалог удалён"
     }
     fun open(id: String) = operation {
-        val rows = JSONArray(fetch("/api/chats/$id"))
+        val rows = try {
+            val raw = fetch("/api/chats/$id")
+            if (history.take(50).any { it.id==id }) withContext(Dispatchers.IO) { vault.cachePut(id,raw) }
+            offline=false; JSONArray(raw)
+        } catch (error: java.io.IOException) {
+            offline=true; JSONArray(withContext(Dispatchers.IO) { vault.cacheGet(id) } ?: error("Нет локальной копии диалога"))
+        }
         lines.clear(); repeat(rows.length()) { val m = rows.getJSONObject(it); lines.add(Line(m.getString("role"), m.getString("content"))) }
-        chat = id; removeAttachment(); notice = "Диалог открыт"
+        chat = id; removeAttachment(); notice = if (offline) "Офлайн · локальная копия" else "Диалог открыт"
     }
     fun newChat() { if (!busy) { chat = null; lines.clear(); removeAttachment(); notice = "Новый диалог" } }
     fun stop() { call?.cancel(); task?.cancel(); notice = "Остановлено · проверьте историю" }
@@ -201,6 +217,11 @@ class ChatState(application: Application) : AndroidViewModel(application) {
             }
         }
         chat = chatId; attachment = null; notice = "Ответ сохранён"; loadHistory()
+        // Fetch canonical history: cancelled turns on screen must never enter the offline snapshot.
+        if (!offline && history.take(50).any { it.id==chatId }) {
+            val canonical = fetch("/api/chats/$chatId")
+            withContext(Dispatchers.IO) { vault.cachePut(chatId,canonical) }
+        }
     }
     override fun onCleared() { call?.cancel(); scope.cancel(); token = "" }
 }

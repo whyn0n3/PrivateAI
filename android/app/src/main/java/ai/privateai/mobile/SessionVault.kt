@@ -13,6 +13,7 @@ import org.json.JSONObject
 
 class SessionVault(context: Context) {
     private val prefs = context.getSharedPreferences("session", Context.MODE_PRIVATE)
+    private val cache = context.getSharedPreferences("encrypted_history", Context.MODE_PRIVATE)
     private val alias = "privateai.session.v1"
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -38,5 +39,30 @@ class SessionVault(context: Context) {
             saved.getString("base") to saved.getString("token")
         } catch (_: Exception) { clear(); null }
     }
-    fun clear() { prefs.edit().clear().apply() }
+    // Cache entries belong to the active session and are removed before accepting another account.
+    // AAD binds ciphertext to its index or conversation ID; no plaintext titles/messages on disk.
+    fun cachePut(id: String, text: String) {
+        val plain = text.toByteArray(Charsets.UTF_8)
+        if (plain.size > 256 * 1024) { cache.edit().remove(id).apply(); return }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()); updateAAD(id.toByteArray()) }
+        val encoded = Base64.encodeToString(cipher.iv + cipher.doFinal(plain), Base64.NO_WRAP)
+        cache.edit().putString(id,encoded).apply()
+    }
+    fun cacheGet(id: String): String? {
+        val encoded = cache.getString(id,null) ?: return null
+        return try {
+            val bytes = Base64.decode(encoded,Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,bytes,0,12)); updateAAD(id.toByteArray())
+            }
+            String(cipher.doFinal(bytes,12,bytes.size-12),Charsets.UTF_8)
+        } catch (_: Exception) { cache.edit().remove(id).apply(); null }
+    }
+    fun keepChats(ids: Set<String>) {
+        val editor = cache.edit()
+        cache.all.keys.filter { it != "index" && it !in ids }.forEach { editor.remove(it) }
+        editor.apply()
+    }
+    fun clearCache() { cache.edit().clear().apply() }
+    fun clear() { clearCache(); prefs.edit().clear().apply() }
 }
