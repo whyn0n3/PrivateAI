@@ -49,11 +49,18 @@ def test_retry_requires_confirmation_and_preserves_export(tmp_path):
             app = Workspace(client, 'disabled')
             async with app.run_test() as pilot:
                 app.query_one(Input).value = 'repeat me'
+                document = tmp_path/'note.txt'
+                document.write_text('attachment', 'utf8')
+                await app.command('/attach ' + str(document)); await pilot.press('escape')
+                assert app.document is None and not writes
+                await app.command('/attach ' + str(document)); await pilot.press('ctrl+enter')
+                assert app.document.text == 'attachment' and not writes
                 await pilot.press('enter'); await app.workers.wait_for_complete()
                 await app.command('/retry'); await pilot.press('escape')
                 assert len(writes) == 1
                 await app.command('/retry'); await pilot.press('ctrl+enter'); await app.workers.wait_for_complete()
                 assert len(writes) == 2 and app.chat == 'test' and app.failed_prompt is None
+                assert writes[0] == writes[1] and b'attachment' in writes[1] and app.document is None
                 path = tmp_path/'chat.json'
                 await app.command('/export ' + str(path))
                 assert path.read_text('utf8') == '[]'

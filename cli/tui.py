@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from cli.documents import read_document
 
 import httpx
 from textual import on, work
@@ -14,14 +15,15 @@ from textual.widgets import Footer, Input, Label, ListItem, ListView, LoadingInd
 class DraftEditor(ModalScreen[str | None]):
     BINDINGS = [('ctrl+enter', 'send', 'Отправить'), ('escape', 'discard', 'Назад')]
 
-    def __init__(self, draft: str, title='Сообщение · Ctrl+Enter отправить · Esc вернуться'):
+    def __init__(self, draft: str, title='Сообщение · Ctrl+Enter отправить · Esc вернуться', read_only=False):
         super().__init__()
         self.draft = draft
         self.editor_title = title
+        self.preview_only = read_only
 
     def compose(self) -> ComposeResult:
         yield Label(self.editor_title)
-        yield TextArea(self.draft, id='long-draft', soft_wrap=True)
+        yield TextArea(self.draft, id='long-draft', soft_wrap=True, read_only=self.preview_only)
         yield Footer()
 
     def on_mount(self):
@@ -76,11 +78,13 @@ class Workspace(App):
         self.model = None
         self.motion = motion
         self.failed_prompt = None
+        self.document = None
         self.commands = {'/new':'Новый диалог', '/history':'История', '/theme':'Тема', '/stop':'Остановка',
                          '/status':'Состояние сервера', '/model':'Модели сервера', '/chat':'Профиль Chat',
                          '/code':'Профиль Code', '/help':'Список команд', '/exit':'Выход', '/update':'Проверка обновления'}
         self.commands.update({'/clear':'Очистить экран', '/settings':'Режим анимаций', '/permissions':'Права чата',
-                              '/save':'Сохранение истории', '/export':'Экспорт JSON в новый файл', '/retry':'Проверить и повторить запрос'})
+                              '/save':'Сохранение истории', '/export':'Экспорт JSON в новый файл', '/retry':'Проверить и повторить запрос',
+                              '/attach':'Прикрепить документ', '/detach':'Убрать документ'})
 
     def get_system_commands(self, screen):
         yield from super().get_system_commands(screen)
@@ -149,6 +153,7 @@ class Workspace(App):
         if not self.busy:
             self.chat = None
             self.failed_prompt = None
+            self.document = None
             await self.query_one('#timeline').remove_children()
             self.status('Новый диалог')
             self.query_one(Input).focus()
@@ -169,6 +174,7 @@ class Workspace(App):
             await timeline.mount(self.bubble(message['role'], message['content']))
         self.chat = chat
         self.failed_prompt = None
+        self.document = None
         timeline.scroll_end(animate=False)
         self.query_one(Input).focus()
 
@@ -201,6 +207,19 @@ class Workspace(App):
             self.status('Экран очищен · история на сервере сохранена')
         elif name == '/permissions':
             self.status('Чат передаёт сообщения на выбранный сервер. Доступ к рабочему столу и изменение файлов не разрешены.')
+        elif name == '/detach':
+            self.document = None
+            self.status('Документ убран')
+        elif name == '/attach':
+            try:
+                selected = read_document(Path(argument.strip()))
+            except (OSError, ValueError) as exc:
+                self.status(f'Документ не выбран: {exc}'); return
+            def attach(text):
+                if text is not None:
+                    self.document = selected
+                    self.status(f'{selected.name} будет отправлен со следующим вопросом · /detach для отмены')
+            self.push_screen(DraftEditor(selected.text, f'{selected.name} → {self.client.base_url} · Ctrl+Enter прикрепить · Esc отменить', read_only=True), attach)
         elif name == '/settings':
             levels = {'full': 'full', 'reduced': 'basic', 'disabled': 'none'}
             if argument in levels:
@@ -265,16 +284,22 @@ class Workspace(App):
             self.query_one('#thinking').display = self.motion == 'full'
             if not self.chat and not list(timeline.query('.reply')):
                 await timeline.remove_children()
-            await timeline.mount(self.bubble('user', prompt), answer)
+            document = self.document
+            await timeline.mount(self.bubble('user', document.message(prompt) if document else prompt), answer)
             body = {'stream': True, 'chat_id': self.chat, 'messages': [{'role': 'user', 'content': prompt}]}
             if self.model: body['model'] = self.model
             if self.profile == 'code': body['temperature'] = 0.2
-            async with self.client.stream('POST', '/v1/chat/completions', json=body) as result:
+            endpoint = '/v1/chat/completions'
+            if document:
+                endpoint = '/api/chat/document'
+                body['document'] = document.model_dump()
+            async with self.client.stream('POST', endpoint, json=body) as result:
                 result.raise_for_status()
                 async for line in result.aiter_lines():
                     if line == 'data: [DONE]':
                         self.chat = result.headers['x-chat-id']
                         self.failed_prompt = None
+                        self.document = None
                         break
                     if line.startswith('data: '):
                         chunk = json.loads(line[6:])

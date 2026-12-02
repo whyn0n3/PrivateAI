@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$ImagePath)
+param([Parameter(Mandatory)][string]$ImagePath, [int]$SourceWidth, [int]$SourceHeight)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -22,6 +22,19 @@ try {
     $bitmap = Await-Result ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
     try {
         $result = Await-Result ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-        foreach ($line in $result.Lines) { [Console]::WriteLine($line.Text) }
+        if ($SourceWidth -gt 0 -and $SourceHeight -gt 0) {
+            $words = @(foreach ($line in $result.Lines) {
+                foreach ($word in $line.Words) {
+                    $r = $word.BoundingRect
+                    [ordered]@{text=$word.Text; left=[math]::Floor($r.X*$SourceWidth/$bitmap.PixelWidth);
+                        top=[math]::Floor($r.Y*$SourceHeight/$bitmap.PixelHeight);
+                        right=[math]::Ceiling(($r.X+$r.Width)*$SourceWidth/$bitmap.PixelWidth);
+                        bottom=[math]::Ceiling(($r.Y+$r.Height)*$SourceHeight/$bitmap.PixelHeight)}
+                }
+            })
+            [Console]::WriteLine((@{width=$SourceWidth; height=$SourceHeight; words=$words} | ConvertTo-Json -Compress -Depth 4))
+        } else {
+            foreach ($line in $result.Lines) { [Console]::WriteLine($line.Text) }
+        }
     } finally { $bitmap.Dispose() }
 } finally { $stream.Dispose() }

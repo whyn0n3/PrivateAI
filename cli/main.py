@@ -81,7 +81,9 @@ def main():
     vision = commands.add_parser('vision',help='Анализ выбранного скриншота с локальным предпросмотром')
     vision.add_argument('file',type=Path)
     vision.add_argument('question')
-    commands.add_parser('ocr', help='Распознать текст локально без отправки изображения').add_argument('file', type=Path)
+    ocr = commands.add_parser('ocr', help='Распознать текст локально без отправки изображения')
+    ocr.add_argument('file', type=Path)
+    ocr.add_argument('--words', action='store_true', help='Вывести JSON с координатами слов на исходном изображении')
     agent = commands.add_parser('agent', help='Анализ выбранных TXT/Markdown в режиме чтения')
     agent.add_argument('goal')
     agent.add_argument('files', type=Path, nargs='+')
@@ -112,7 +114,7 @@ def main():
     try:
         if args.command == 'ocr':
             from cli.vision import recognize
-            print(visible(recognize(args.file)) or 'Текст не найден')
+            print(visible(recognize(args.file, args.words)) or 'Текст не найден')
             return
         if args.command == 'computer':
             from cli.computer import panel
@@ -185,14 +187,8 @@ def main():
             elif args.command == 'ask':
                 document = None
                 if args.document:
-                    from shared.document import Document
-                    if not args.document.is_file():
-                        raise ValueError('Выберите обычный файл')
-                    with args.document.open('rb') as source:
-                        content = source.read(8193)
-                    if len(content) > 8192:
-                        raise ValueError('Документ больше 8192 байт')
-                    document = Document(name=args.document.name, text=content.decode('utf-8-sig'))
+                    from cli.documents import read_document
+                    document = read_document(args.document)
                     print(f'{visible(document.name)} → {args.server}\n{visible(document.text)}')
                     if input('Сохранить этот документ в истории чата на сервере? [да/нет] ').strip().casefold() != 'да':
                         return

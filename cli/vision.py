@@ -40,7 +40,7 @@ def analyze(client, path, question):
     return client.post('/api/vision/analyze',json={'question':question,'jpeg':base64.b64encode(payload).decode('ascii')}).raise_for_status().json()['answer']
 
 
-def recognize(path: Path) -> str:
+def recognize(path: Path, words=False) -> str:
     if os.name != 'nt':
         raise ValueError('Для локального OCR требуется Windows 10/11')
     with tempfile.TemporaryDirectory() as directory:
@@ -48,8 +48,15 @@ def recognize(path: Path) -> str:
         image.write_bytes(prepare(path))
         shell = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
         try:
-            result = subprocess.run([str(shell), '-NoProfile', '-NonInteractive', '-File',
-                                     str(Path(__file__).with_name('ocr.ps1')), '-ImagePath', str(image)],
+            command = [str(shell), '-NoProfile', '-NonInteractive', '-File',
+                       str(Path(__file__).with_name('ocr.ps1')), '-ImagePath', str(image)]
+            if words:
+                with Image.open(path) as source:
+                    width, height = source.size
+                    if source.getexif().get(274) in (5, 6, 7, 8):
+                        width, height = height, width
+                command.extend(['-SourceWidth', str(width), '-SourceHeight', str(height)])
+            result = subprocess.run(command,
                                     capture_output=True, timeout=30, check=True)
         except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
             raise ValueError('Не удалось распознать текст. Проверьте языковой пакет OCR Windows.') from exc
