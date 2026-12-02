@@ -4,19 +4,19 @@ import sqlite3
 import time
 from collections import deque
 from contextlib import aclosing, asynccontextmanager
-from typing import Annotated, Literal
+from typing import Literal
 from uuid import uuid4
 
 from argon2.exceptions import VerifyMismatchError
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.responses import StreamingResponse
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, SecretStr
 from starlette.concurrency import run_in_threadpool
 
 from .queue import GenerationQueue
+from .access import Token, User, administrator, identity, router
 from .body_limit import BodyLimit
 from .inference import Inference, InferenceError
 from .store import database, digest, initialize, new_token, passwords
@@ -29,6 +29,10 @@ class Credentials(BaseModel):
 
 class Registration(Credentials):
     invite: str = Field(min_length=1, max_length=128)
+
+
+class Login(Credentials):
+    device: str = Field(default='Не указано', min_length=1, max_length=64)
 
 
 class Message(BaseModel):
@@ -63,28 +67,13 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title='PrivateAI', version='0.1.0', lifespan=lifespan)
 app.add_middleware(BodyLimit)
+app.include_router(router)
 
 
 @app.exception_handler(RequestValidationError)
 async def invalid_request(request: Request, error: RequestValidationError):
     # FastAPI's default validation body may echo passwords, invitations or prompts.
     return JSONResponse({'detail': [{'loc': e['loc'], 'type': e['type']} for e in error.errors()]}, status_code=422)
-
-
-bearer = HTTPBearer()
-Token = Annotated[HTTPAuthorizationCredentials, Depends(bearer)]
-
-
-def current_user(token: Token) -> dict:
-    with database() as db:
-        row = db.execute('SELECT u.id,u.name,u.admin FROM sessions s JOIN users u ON u.id=s.owner '
-                         'WHERE s.hash=? AND s.expires>unixepoch()', (digest(token.credentials),)).fetchone()
-    if not row:
-        raise HTTPException(401, 'Сессия недействительна')
-    return dict(row)
-
-
-User = Annotated[dict, Depends(current_user)]
 
 
 def admission(request: Request) -> None:
@@ -113,11 +102,11 @@ async def ready():
 
 
 @app.post('/api/admin/invites', status_code=201)
-def invite(user: User):
-    if not user['admin']:
-        raise HTTPException(403)
+def invite(token: Token):
     value = new_token()
     with database() as db:
+        db.execute('BEGIN IMMEDIATE')
+        administrator(db, token)
         db.execute('DELETE FROM invites WHERE expires<=unixepoch()')
         db.execute('INSERT INTO invites VALUES(?,unixepoch()+86400)', (digest(value),))
     return {'invite': value}
@@ -143,7 +132,7 @@ async def register(data: Registration, request: Request):
 
 
 @app.post('/api/auth/login')
-async def login(data: Credentials, request: Request):
+async def login(data: Login, request: Request):
     admission(request)
     with database() as db:
         row = db.execute('SELECT id,password FROM users WHERE name=?', (data.name,)).fetchone()
@@ -158,13 +147,18 @@ async def login(data: Credentials, request: Request):
     value = new_token()
     with database() as db:
         db.execute('DELETE FROM sessions WHERE expires<=unixepoch()')
-        db.execute('INSERT INTO sessions VALUES(?,?,unixepoch()+86400)', (digest(value), row['id']))
+        inserted = db.execute('INSERT INTO sessions(hash,owner,expires,public_id,device) '
+                              'SELECT ?,id,unixepoch()+86400,?,? FROM users WHERE id=? AND blocked=0',
+                              (digest(value), uuid4().hex, data.device, row['id']))
+        if not inserted.rowcount:
+            raise HTTPException(401, 'Доступ недоступен')
     return {'access_token': value, 'token_type': 'bearer', 'expires_in': 86400}
 
 
 @app.post('/api/auth/logout')
 def logout(token: Token):
     with database() as db:
+        identity(db, token, session=True)
         db.execute('DELETE FROM sessions WHERE hash=?', (digest(token.credentials),))
     return {'revoked': True}
 
@@ -214,7 +208,7 @@ def delete(chat: str, user: User):
 
 
 @app.post('/v1/chat/completions')
-async def complete(data: Completion, request: Request, user: User):
+async def complete(data: Completion, request: Request, user: User, token: Token):
     engine = app.state.engine
     if data.model not in (None, engine.model):
         raise HTTPException(404, 'Неизвестная модель')
@@ -230,6 +224,8 @@ async def complete(data: Completion, request: Request, user: User):
     meta = {'id': f'chatcmpl-{uuid4().hex}', 'model': engine.model, 'created': int(time.time())}
 
     def fragments():
+        with database() as db:
+            identity(db, token)
         context = [m.model_dump() for m in data.messages]
         if data.chat_id:
             remaining = 16384 - len(prompt)
@@ -245,6 +241,8 @@ async def complete(data: Completion, request: Request, user: User):
 
     def save(answer: str):
         with database() as db:
+            db.execute('BEGIN IMMEDIATE')
+            identity(db, token)
             if data.chat_id:
                 owned(db, chat, user['id'])
             else:

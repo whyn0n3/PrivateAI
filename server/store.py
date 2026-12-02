@@ -45,6 +45,16 @@ def initialize() -> None:
           REFERENCES chats ON DELETE CASCADE, role TEXT NOT NULL, content TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat,id);
         ''')
+        db.execute('BEGIN IMMEDIATE')
+        if 'blocked' not in {r['name'] for r in db.execute('PRAGMA table_info(users)')}:
+            db.execute('ALTER TABLE users ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0')
+        if 'public_id' not in {r['name'] for r in db.execute('PRAGMA table_info(sessions)')}:
+            db.execute('ALTER TABLE sessions ADD COLUMN public_id TEXT')
+            db.execute("ALTER TABLE sessions ADD COLUMN device TEXT NOT NULL DEFAULT 'Не указано'")
+            db.execute('UPDATE sessions SET public_id=lower(hex(randomblob(16)))')
+        db.execute('CREATE UNIQUE INDEX IF NOT EXISTS sessions_public ON sessions(public_id)')
+        db.execute('''CREATE TABLE IF NOT EXISTS api_keys(id TEXT PRIMARY KEY, owner INTEGER NOT NULL
+            REFERENCES users ON DELETE CASCADE, hash TEXT UNIQUE NOT NULL, label TEXT NOT NULL, expires INTEGER NOT NULL)''')
 
 
 if __name__ == '__main__':

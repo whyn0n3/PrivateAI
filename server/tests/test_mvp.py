@@ -62,6 +62,63 @@ def test_mock_rejected_in_production(monkeypatch):
         pass
 
 
+def test_devices_keys_and_block(client):
+    pw = secrets.token_urlsafe(16)
+    with database() as db:
+        for name, admin in [('owner', 1), ('alice', 0)]:
+            db.execute('INSERT INTO users(name,password,admin) VALUES(?,?,?)', (name, passwords.hash(pw), admin))
+
+    def login(name, device):
+        return client.post('/api/auth/login', json={'name': name, 'password': pw, 'device': device})
+
+    def bearer(value):
+        return {'Authorization': 'Bearer ' + value}
+
+    owner = bearer(login('owner', 'console').json()['access_token'])
+    alice = bearer(login('alice', 'desktop').json()['access_token'])
+    phone = bearer(login('alice', 'phone').json()['access_token'])
+    devices = client.get('/api/auth/sessions', headers=alice).json()
+    assert len(devices) == 2 and [r['device'] for r in devices if r['current']] == ['desktop']
+    path = '/api/auth/sessions/' + next(r['id'] for r in devices if r['device'] == 'phone')
+    assert client.delete(path, headers=owner).status_code == 404
+    assert client.delete(path, headers=alice).status_code == 200
+    assert client.get('/api/users/me', headers=phone).status_code == 401
+    key = client.post('/api/keys', headers=alice, json={'label': 'build'}).json()
+    api = bearer(key['key'])
+    uid = client.get('/api/users/me', headers=api).json()['id']
+    assert key['key'] not in client.get('/api/keys', headers=alice).text
+    assert client.get('/api/auth/sessions', headers=api).status_code == 403
+    assert client.post('/api/keys', headers=api, json={'label': 'another'}).status_code == 403
+    assert client.get('/api/admin/users', headers=alice).status_code == 403
+    assert client.delete('/api/keys/' + key['id'], headers=owner).status_code == 404
+    assert client.delete('/api/keys/' + key['id'], headers=alice).status_code == 200
+    assert client.get('/api/status', headers=api).status_code == 401
+    api = bearer(client.post('/api/keys', headers=alice, json={'label': 'second'}).json()['key'])
+    route = f'/api/admin/users/{uid}'
+    assert client.patch(route, headers=owner, json={'blocked': True}).status_code == 200
+    assert login('alice', 'phone').status_code == 401
+    assert client.patch(route, headers=owner, json={'blocked': False}).status_code == 200
+    for old in (alice, phone, api):
+        assert client.get('/api/status', headers=old).status_code == 401
+    assert login('alice', 'desktop').status_code == 200
+
+
+def test_upgrade_live_session(tmp_path, monkeypatch):
+    from server.store import digest, initialize
+    monkeypatch.setenv('PRIVATEAI_DB', str(tmp_path / 'legacy.sqlite3'))
+    token = secrets.token_urlsafe(32)
+    with database() as db:
+        db.executescript('CREATE TABLE users(id INTEGER PRIMARY KEY,name TEXT,password TEXT,admin INTEGER);'
+                         'CREATE TABLE sessions(hash TEXT PRIMARY KEY,owner INTEGER,expires INTEGER);')
+        db.execute('INSERT INTO users VALUES(1,?,?,0)', ('legacy', 'unused'))
+        db.execute('INSERT INTO sessions VALUES(?,1,unixepoch()+600)', (digest(token),))
+    initialize()
+    initialize()
+    with database() as db:
+        session = db.execute('SELECT * FROM sessions').fetchone()
+        assert session['hash'] == digest(token) and len(session['public_id']) == 32
+
+
 def test_invalid_input_is_bounded_and_private(client):
     invalid = 'too-short'
     r = client.post('/api/auth/login', json={'name': 'test', 'password': invalid})
