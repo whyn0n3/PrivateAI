@@ -1,0 +1,29 @@
+services:
+  db:
+    image: postgres@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: privateai
+      POSTGRES_DB: privateai
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_password
+    secrets: [pg_password]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U privateai -d privateai']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  api:
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PRIVATEAI_DATABASE_URL_FILE: /run/secrets/database_url
+    secrets: [database_url]
+volumes:
+  pgdata:
+secrets:
+  pg_password:
+    file: .secrets/pg_password
+  database_url:
+    file: .secrets/database_url

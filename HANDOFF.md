@@ -1,4 +1,5 @@
 # Продолжение
+После `910b88d`: PostgreSQL, Alembic, refresh и импорт из SQLite. См. docs/POSTGRES.md. Безопасный интеграционный стенд `python -m tests.postgres_ops` создаёт отдельный Compose-проект и удаляет только свои тома. Не запускать импорт на непустой рабочей БД. Метрики реальной A5000 пока отсутствуют.
 **Перед слиянием:** база `b52889b`; фактический HEAD смотрите `git log -1`. См. повторный аудит в docs/SECURITY_AUDIT.md. Проверки Android: `python -m tests.android_emulator emulator-5586 --vision`; Windows и TLS: `python -m tests.computer_route --multi-window`, `python -m tests.https_gateway`. Разделение аппаратной приёмки и локального остатка — docs/FIRST_SERVER.md и docs/COMPLIANCE.md. Merge только после явного подтверждения владельца.
 Проверка `python -m tests.android_emulator emulator-5586 --vision` прошла с выбором синтетического PNG, проверенным размером и неизменённой историей. Состояние последнего push проверяйте в PR №1.
 TLS-стенд: `python -m tests.https_gateway`. Панель и безопасный снимок: `python -m tests.computer_route --dynamic --screenshot`. Для проверки production ACME и firewall нужен отдельный Ubuntu-хост и домен.

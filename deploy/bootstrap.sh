@@ -22,7 +22,7 @@ umask 022
 exec 9>/run/privateai-bootstrap.lock
 flock -n 9 || { echo 'Установщик уже запущен'; exit 1; }
 apt-get update
-apt-get install -y ca-certificates curl gnupg pciutils ufw
+apt-get install -y ca-certificates curl gnupg pciutils ufw openssl
 lspci -nn | grep -Ei 'VGA|3D controller' | grep -qi NVIDIA || { echo 'GPU NVIDIA не обнаружен'; exit 1; }
 if ! nvidia-smi >/dev/null 2>&1; then
   apt-get install -y ubuntu-drivers-common
@@ -62,9 +62,13 @@ fi
 if [[ ! -e .env ]]; then
   read -rp 'Публичное DNS-имя: ' domain
   [[ $domain =~ ^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$ ]] || exit 1
-  (umask 077; printf 'PRIVATEAI_DOMAIN=%s\nPRIVATEAI_ENGINE_URL=http://engine:8080\nPRIVATEAI_MODEL=chat\nCOMPOSE_FILE=docker-compose.yml:gpu.yml\n' "$domain" >.env)
+  if docker volume inspect privateai_database >/dev/null 2>&1; then
+    echo 'Найден прежний том SQLite без deploy/.env. Восстановите прежнюю конфигурацию или перенесите данные по docs/POSTGRES.md.' >&2; exit 1
+  fi
+  bash prepare_postgres.sh
+  (umask 077; printf 'PRIVATEAI_DOMAIN=%s\nPRIVATEAI_ENGINE_URL=http://engine:8080\nPRIVATEAI_MODEL=chat\nCOMPOSE_FILE=docker-compose.yml:gpu.yml:postgres.yml\n' "$domain" >.env)
 fi
-compose=(docker compose -f docker-compose.yml -f gpu.yml)
+compose=(docker compose)
 "${compose[@]}" config --quiet
 "${compose[@]}" up --build --wait -d engine api
 for ((n=0;n<120;n++)); do

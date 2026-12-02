@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from getpass import getpass
 
 from argon2 import PasswordHasher
+from . import postgres
 
 passwords = PasswordHasher()
 
@@ -20,6 +21,10 @@ def new_token() -> str:
 
 @contextmanager
 def database():
+    if url := postgres.dsn():
+        with postgres.connect(url) as db:
+            yield db
+        return
     db = sqlite3.connect(os.environ.get('PRIVATEAI_DB', 'privateai.sqlite3'))
     db.row_factory = sqlite3.Row
     db.execute('PRAGMA foreign_keys=ON')
@@ -31,6 +36,9 @@ def database():
 
 
 def initialize() -> None:
+    if url := postgres.dsn():
+        postgres.upgrade(url)
+        return
     with database() as db:
         db.executescript('''
         CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL,
@@ -55,6 +63,8 @@ def initialize() -> None:
             db.execute("ALTER TABLE sessions ADD COLUMN device TEXT NOT NULL DEFAULT 'Не указано'")
             db.execute('UPDATE sessions SET public_id=lower(hex(randomblob(16)))')
         db.execute('CREATE UNIQUE INDEX IF NOT EXISTS sessions_public ON sessions(public_id)')
+        db.execute('''CREATE TABLE IF NOT EXISTS refresh_tokens(session_id TEXT PRIMARY KEY REFERENCES sessions(public_id)
+            ON DELETE CASCADE, hash TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL)''')
         db.execute('''CREATE TABLE IF NOT EXISTS api_keys(id TEXT PRIMARY KEY, owner INTEGER NOT NULL
             REFERENCES users ON DELETE CASCADE, hash TEXT UNIQUE NOT NULL, label TEXT NOT NULL, expires INTEGER NOT NULL)''')
 

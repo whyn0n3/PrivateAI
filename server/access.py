@@ -82,8 +82,9 @@ def delete_account(user_id: int, data: DeleteAccount, token: Token):
 def sessions(token: Token):
     with database() as db:
         user = identity(db, token, session=True)
-        rows = db.execute('SELECT public_id AS id, device, expires, hash=? AS current FROM sessions '
-                          'WHERE owner=? AND expires>unixepoch() ORDER BY expires DESC', (digest(token.credentials), user['id']))
+        rows = db.execute('SELECT s.public_id AS id,s.device,COALESCE(r.expires,s.expires) AS expires,s.hash=? AS current '
+                          'FROM sessions s LEFT JOIN refresh_tokens r ON r.session_id=s.public_id '
+                          'WHERE s.owner=? AND COALESCE(r.expires,s.expires)>unixepoch() ORDER BY expires DESC', (digest(token.credentials), user['id']))
         return [dict(row) for row in rows]
 
 
@@ -149,7 +150,8 @@ def account_access(user_id: int, token: Token):
     with database() as db:
         administrator(db, token)
         if not db.execute('SELECT 1 FROM users WHERE id=?',(user_id,)).fetchone(): raise HTTPException(404)
-        rows = db.execute("SELECT 'session' AS kind,public_id AS id,device AS label,expires FROM sessions WHERE owner=? AND expires>unixepoch() "
+        rows = db.execute("SELECT 'session' AS kind,s.public_id AS id,s.device AS label,COALESCE(r.expires,s.expires) AS expires FROM sessions s "
+                          "LEFT JOIN refresh_tokens r ON r.session_id=s.public_id WHERE s.owner=? AND COALESCE(r.expires,s.expires)>unixepoch() "
                           "UNION ALL SELECT 'key',id,label,expires FROM api_keys WHERE owner=? AND expires>unixepoch() ORDER BY expires DESC", (user_id,user_id))
         return [dict(row) for row in rows]
 
@@ -171,7 +173,7 @@ def block_user(user_id: int, data: BlockRequest, token: Token):
         admin = administrator(db, token)
         if data.blocked and admin['id'] == user_id:
             raise HTTPException(409, 'Нельзя заблокировать собственный аккаунт')
-        if not db.execute('UPDATE users SET blocked=? WHERE id=?', (data.blocked, user_id)).rowcount:
+        if not db.execute('UPDATE users SET blocked=? WHERE id=?', (int(data.blocked), user_id)).rowcount:
             raise HTTPException(404)
         if data.blocked:
             db.execute('DELETE FROM api_keys WHERE owner=?', (user_id,))

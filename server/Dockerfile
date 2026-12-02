@@ -4,6 +4,7 @@ WORKDIR /app
 COPY server/requirements.txt server/requirements.txt
 RUN python -m pip install --no-cache-dir -r server/requirements.txt && mkdir /data && chown 10001:10001 /data
 COPY server/*.py server/
+COPY server/migrations/ server/migrations/
 COPY shared/*.py shared/
 COPY admin/ admin/
 USER 10001:10001

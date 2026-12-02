@@ -1,6 +1,8 @@
 **
 !server/
 !server/*.py
+!server/migrations/
+!server/migrations/**
 !server/requirements.txt
 !server/Dockerfile
 !shared/

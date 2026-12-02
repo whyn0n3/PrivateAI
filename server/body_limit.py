@@ -12,7 +12,7 @@ class BodyLimit:
         if scope['type'] != 'http' or scope['method'] not in ('POST', 'PUT', 'PATCH'):
             return await self.app(scope, receive, send)
         # Sensitive routes accept JSON only. Reject browser form encodings before buffering them.
-        if scope['path'] in ('/api/auth/login', '/api/auth/register'):
+        if scope['path'] in ('/api/auth/login', '/api/auth/register', '/api/auth/refresh'):
             headers = dict(scope.get('headers', ()))
             if headers.get(b'content-type', b'').split(b';')[0].strip().lower() != b'application/json':
                 await JSONResponse({'detail': 'Требуется application/json'}, status_code=415)(scope, receive, send)

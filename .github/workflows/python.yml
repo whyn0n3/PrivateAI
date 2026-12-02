@@ -22,6 +22,16 @@ jobs:
       - run: python -m pip install -r server/requirements.txt -r cli/requirements.txt pytest==9.2.0
       - run: python -m pip check
       - run: python -m pytest -q
+      - name: PostgreSQL migration and HTTP integration
+        shell: bash
+        run: |
+          export POSTGRES_PASSWORD=$(openssl rand -hex 24)
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          docker run -d --name pai-ci-db -e POSTGRES_PASSWORD -p 127.0.0.1::5432 postgres@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+          trap 'docker rm -fv pai-ci-db >/dev/null' EXIT
+          for i in {1..30}; do docker exec pai-ci-db pg_isready -h 127.0.0.1 -U postgres && break; sleep 1; done
+          port=$(docker port pai-ci-db 5432/tcp | cut -d: -f2)
+          PRIVATEAI_TEST_PG_URL="postgresql://postgres:$POSTGRES_PASSWORD@127.0.0.1:$port/postgres" python -m tests.postgres_api
       - run: python -m tests.documentation
       - run: python -m pip install pip-audit==2.10.1 && python -m pip_audit -r server/requirements.txt
       - run: node --check admin/console.js

@@ -229,6 +229,8 @@ __marimo__/
 *.db-*
 *.privateai-bak
 /deploy/backups/
+/deploy/.secrets/
+/deploy/.pg-init-*/
 *.gguf
 *.safetensors
 *.jks

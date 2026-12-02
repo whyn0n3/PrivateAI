@@ -157,6 +157,24 @@ def test_invalid_input_is_bounded_and_private(client):
     assert r.status_code == 413
 
 
+def test_refresh_after_access_expiry_and_revoke(client):
+    password=secrets.token_urlsafe()
+    with database() as db:
+        db.execute('INSERT INTO users(name,password) VALUES(?,?)',('alice',passwords.hash(password)))
+    credentials={'name':'alice','password':password}
+    pair=client.post('/api/auth/login',json={**credentials,'renewable':True}).raise_for_status().json()
+    assert pair['expires_in']==900
+    with database() as db: db.execute('UPDATE sessions SET expires=0')
+    other=client.post('/api/auth/login',json=credentials).raise_for_status().json()
+    headers={'Authorization':'Bearer '+other['access_token']}
+    devices=client.get('/api/auth/sessions',headers=headers).json()
+    assert len(devices)==2
+    renewed=client.post('/api/auth/refresh',json={'refresh_token':pair['refresh_token']}).raise_for_status().json()
+    assert client.post('/api/auth/refresh',json={'refresh_token':pair['refresh_token']}).status_code==401
+    client.delete('/api/auth/sessions/'+next(d['id'] for d in devices if not d['current']),headers=headers).raise_for_status()
+    assert client.post('/api/auth/refresh',json={'refresh_token':renewed['refresh_token']}).status_code==401
+
+
 def test_agent_mock_reads_only_selected_documents(client, tmp_path):
     from cli.agent import analyze, snapshot
     from server.store import digest

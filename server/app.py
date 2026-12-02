@@ -9,6 +9,7 @@ from uuid import uuid4
 from pathlib import Path
 
 from argon2.exceptions import VerifyMismatchError
+from psycopg.errors import UniqueViolation
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -40,6 +41,11 @@ class Registration(Credentials):
 
 class Login(Credentials):
     device: str = Field(default='Не указано', min_length=1, max_length=64)
+    renewable: bool = False
+
+
+class Renewal(BaseModel):
+    refresh_token: SecretStr = Field(min_length=32,max_length=128)
 
 
 class Message(BaseModel):
@@ -148,7 +154,7 @@ async def register(data: Registration, request: Request):
             raise HTTPException(403)
         try:
             db.execute('INSERT INTO users(name,password) VALUES(?,?)', (data.name, hashed))
-        except sqlite3.IntegrityError as exc:
+        except (sqlite3.IntegrityError, UniqueViolation) as exc:
             raise HTTPException(409, 'Имя занято') from exc
     return {'name': data.name}
 
@@ -168,13 +174,38 @@ async def login(data: Login, request: Request):
         raise HTTPException(401)
     value = new_token()
     with database() as db:
-        db.execute('DELETE FROM sessions WHERE expires<=unixepoch()')
+        db.execute('BEGIN IMMEDIATE')
+        db.execute('DELETE FROM refresh_tokens WHERE expires<=unixepoch()')
+        db.execute('DELETE FROM sessions WHERE expires<=unixepoch() AND NOT EXISTS '
+                   '(SELECT 1 FROM refresh_tokens r WHERE r.session_id=sessions.public_id)')
+        public_id = uuid4().hex
+        lifetime = 900 if data.renewable else 86400
         inserted = db.execute('INSERT INTO sessions(hash,owner,expires,public_id,device) '
-                              'SELECT ?,id,unixepoch()+86400,?,? FROM users WHERE id=? AND name=? AND password=? AND blocked=0',
-                              (digest(value), uuid4().hex, data.device, row['id'], data.name, row['password']))
+                              'SELECT ?,id,unixepoch()+?, ?,? FROM users WHERE id=? AND name=? AND password=? AND blocked=0',
+                              (digest(value), lifetime, public_id, data.device, row['id'], data.name, row['password']))
         if not inserted.rowcount:
             raise HTTPException(401, 'Доступ недоступен')
-    return {'access_token': value, 'token_type': 'bearer', 'expires_in': 86400}
+        result = {'access_token': value, 'token_type': 'bearer', 'expires_in': lifetime}
+        if data.renewable:
+            refresh = new_token()
+            db.execute('INSERT INTO refresh_tokens VALUES(?,?,unixepoch()+2592000)',(public_id,digest(refresh)))
+            result['refresh_token'] = refresh
+    return result
+
+
+@app.post('/api/auth/refresh')
+async def renew(data: Renewal, request: Request):
+    admission(request)
+    with database() as db:
+        db.execute('BEGIN IMMEDIATE')
+        row = db.execute('SELECT r.session_id FROM refresh_tokens r JOIN sessions s ON s.public_id=r.session_id '
+                         'JOIN users u ON u.id=s.owner WHERE r.hash=? AND r.expires>unixepoch() AND u.blocked=0',
+                         (digest(data.refresh_token.get_secret_value()),)).fetchone()
+        if not row: raise HTTPException(401,'Продление недоступно')
+        value, refresh = new_token(), new_token()
+        db.execute('UPDATE sessions SET hash=?, expires=unixepoch()+900 WHERE public_id=?',(digest(value),row['session_id']))
+        db.execute('UPDATE refresh_tokens SET hash=? WHERE session_id=?',(digest(refresh),row['session_id']))
+    return {'access_token':value,'refresh_token':refresh,'token_type':'bearer','expires_in':900}
 
 
 @app.post('/api/auth/logout')
