@@ -5,6 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -13,6 +15,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -60,6 +66,21 @@ class ChatState(application: Application) : AndroidViewModel(application) {
     var temperature by mutableFloatStateOf(.7f)
     var maxTokens by mutableIntStateOf(512)
     var attachment by mutableStateOf<String?>(null); private set
+    var image by mutableStateOf<VisionAttachment?>(null); private set
+    var visionReport by mutableStateOf<String?>(null); private set
+    val destination get() = base
+    fun dismissReport() { visionReport = null }
+    fun attachImage(uri: Uri) = operation {
+        image = withContext(Dispatchers.IO) { readVisionImage(getApplication<Application>().contentResolver,uri) }
+        attachment = null; notice = "Изображение выбрано локально"
+    }
+    fun analyzeImage(question: String) = operation {
+        require(question.length in 1..1024) { "Вопрос должен содержать 1–1024 символа" }
+        val selected = image ?: error("Выберите изображение")
+        val body = JSONObject().put("question",question).put("jpeg",android.util.Base64.encodeToString(selected.jpeg,android.util.Base64.NO_WRAP))
+        visionReport = JSONObject(fetch("/api/vision/analyze",body)).getString("answer")
+        image = null; notice = "Анализ завершён · без записи в историю"
+    }
     private val preferences = application.getSharedPreferences("display", 0)
     var theme by mutableIntStateOf(preferences.getInt("theme",0)); private set
     fun nextTheme() { theme = (theme + 1) % 3; preferences.edit().putInt("theme",theme).apply() }
@@ -78,9 +99,9 @@ class ChatState(application: Application) : AndroidViewModel(application) {
             Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
         }
         require(content.isNotBlank() && '\u0000' !in content) { "Нужен текст UTF-8" }
-        attachment = content; notice = "Документ выбран локально. Проверьте текст перед отправкой."
+        attachment = content; image = null; notice = "Документ выбран локально. Проверьте текст перед отправкой."
     }
-    fun removeAttachment() { attachment = null }
+    fun removeAttachment() { attachment = null; image = null }
 
     init {
         vault.restore()?.let { (server, session) ->
@@ -90,7 +111,7 @@ class ChatState(application: Application) : AndroidViewModel(application) {
 
     private fun clearSession() {
         vault.clear(); token = ""; online = false; chat = null; lines.clear(); history.clear()
-        models.clear(); model = ""; attachment = null
+        models.clear(); model = ""; removeAttachment(); visionReport = null
     }
 
     private fun operation(block: suspend () -> Unit) {
@@ -140,9 +161,9 @@ class ChatState(application: Application) : AndroidViewModel(application) {
     fun open(id: String) = operation {
         val rows = JSONArray(fetch("/api/chats/$id"))
         lines.clear(); repeat(rows.length()) { val m = rows.getJSONObject(it); lines.add(Line(m.getString("role"), m.getString("content"))) }
-        chat = id; notice = "Диалог открыт"
+        chat = id; removeAttachment(); notice = "Диалог открыт"
     }
-    fun newChat() { if (!busy) { chat = null; lines.clear(); attachment = null; notice = "Новый диалог" } }
+    fun newChat() { if (!busy) { chat = null; lines.clear(); removeAttachment(); notice = "Новый диалог" } }
     fun stop() { call?.cancel(); task?.cancel(); notice = "Остановлено · проверьте историю" }
     fun logout() = operation {
         fetch("/api/auth/logout", JSONObject()); clearSession(); notice = "Вы вышли"
@@ -192,6 +213,7 @@ private fun Screen(vm: ChatState) {
     var preview by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.attach(uri) }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.attachImage(uri) }
     var address by remember { mutableStateOf("") }; var name by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }; var draft by remember { mutableStateOf("") }
     var showHistory by remember { mutableStateOf(false) }
@@ -231,11 +253,12 @@ private fun Screen(vm: ChatState) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (vm.busy) OutlinedButton(onClick = vm::stop) { Text("Остановить") } else Button(onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            if (vm.attachment != null) preview = true else { vm.send(draft.trim()); draft = "" }
+                            if (vm.attachment != null || vm.image != null) preview = true else { vm.send(draft.trim()); draft = "" }
                         }, enabled = draft.isNotBlank()) { Text("Отправить") }
                         TextButton(onClick = { if (vm.attachment != null) preview = true else picker.launch(arrayOf("text/*")) }, enabled=!vm.busy) {
                             Text(if (vm.attachment != null) "Документ выбран" else "Документ")
                         }
+                        TextButton(onClick = { if (vm.image != null) preview = true else imagePicker.launch(arrayOf("image/png","image/jpeg")) }, enabled=!vm.busy) { Text("Фото") }
                     }
                 }
             }
@@ -249,6 +272,11 @@ private fun Screen(vm: ChatState) {
             LazyColumn(Modifier.heightIn(max=300.dp)) { item { Text(vm.attachment.orEmpty()) } }
         }, confirmButton={TextButton(onClick={preview=false; vm.send(draft.trim()); draft=""}, enabled=draft.isNotBlank()) { Text("Передать") }},
             dismissButton={TextButton(onClick={preview=false; vm.removeAttachment()}) { Text("Убрать") }})
+        vm.image?.let { selected -> if (preview) AlertDialog(onDismissRequest={preview=false},title={Text("Передать снимок на анализ?")},text={Column {
+            Text(vm.destination); Image(selected.preview.asImageBitmap(),"Отправляемый снимок",Modifier.fillMaxWidth().heightIn(max=220.dp)); Text(draft)
+        }}, confirmButton={TextButton(onClick={preview=false; vm.analyzeImage(draft.trim())},enabled=draft.trim().length in 1..1024) { Text("Анализировать") }},
+            dismissButton={TextButton(onClick={preview=false; vm.removeAttachment()}) { Text("Убрать") }}) }
+        vm.visionReport?.let { report -> AlertDialog(onDismissRequest=vm::dismissReport,title={Text("Результат Vision")},text={LazyColumn { item { SelectionContainer { MessageBody(report) } } }}, confirmButton={TextButton(onClick=vm::dismissReport){Text("Готово")}}) }
     } }
 }
 
@@ -262,9 +290,25 @@ private fun MessageBody(text: String) {
                 when {
                     line.startsWith("# ") || line.startsWith("## ") -> Text(line.trimStart('#',' '),fontWeight=FontWeight.Bold)
                     line.startsWith("- ") -> Text("• " + line.drop(2))
-                    line.isNotBlank() -> Text(line)
+                    line.startsWith("> ") -> Text(inlineMarkdown("│ " + line.drop(2)),fontStyle=FontStyle.Italic)
+                    line.isNotBlank() -> Text(inlineMarkdown(line))
                 }
             }
         }
     }
+}
+
+private val spans = Regex("\\*\\*([^*\\n]+)\\*\\*|`([^`\\n]+)`|\\*([^*\\n]+)\\*")
+private fun inlineMarkdown(line: String) = buildAnnotatedString {
+    var last = 0
+    for (match in spans.findAll(line)) {
+        append(line.substring(last,match.range.first))
+        when {
+            match.groups[1] != null -> withStyle(SpanStyle(fontWeight=FontWeight.Bold)) { append(match.groupValues[1]) }
+            match.groups[2] != null -> withStyle(SpanStyle(fontFamily=FontFamily.Monospace)) { append(match.groupValues[2]) }
+            else -> withStyle(SpanStyle(fontStyle=FontStyle.Italic)) { append(match.groupValues[3]) }
+        }
+        last = match.range.last+1
+    }
+    append(line.substring(last))
 }

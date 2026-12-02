@@ -21,6 +21,12 @@ def run(serial):
     def adb(*args):
         return subprocess.check_output(['adb', '-s', serial, *args], timeout=20)
 
+    subprocess.run(['adb','-s',serial,'wait-for-device'],check=True,timeout=90)
+    deadline = time.monotonic()+90
+    while adb('shell','getprop','sys.boot_completed').strip() != b'1':
+        if time.monotonic() >= deadline: raise TimeoutError('Android не завершил загрузку')
+        time.sleep(.5)
+
     def find(text=None, edit=None):
         end = time.monotonic() + 15
         while time.monotonic() < end:
@@ -78,7 +84,8 @@ def run(serial):
             tap(find('История')); fill(0,'Smoke'); tap(find('AndroidSmoke')); find('[Mock Inference]'); tap(find('Выйти')); find('Вы вышли')
             print('Android: login, SSE, second device, Keystore restore, history and logout passed')
         finally:
-            adb('reverse','--remove',f'tcp:{port}'); proc.terminate(); proc.wait(10)
+            try: subprocess.run(['adb','-s',serial,'reverse','--remove',f'tcp:{port}'],timeout=10)
+            finally: proc.terminate(); proc.wait(10)
 
 
 if __name__ == '__main__':
