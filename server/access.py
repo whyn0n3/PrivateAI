@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -45,6 +45,10 @@ class KeyRequest(BaseModel):
 
 class BlockRequest(BaseModel):
     blocked: bool
+
+
+class QueueLimit(BaseModel):
+    value: int = Field(ge=1, le=16, strict=True)
 
 
 @router.get('/api/auth/sessions')
@@ -102,7 +106,35 @@ def revoke_key(key_id: str, token: Token):
 def users(token: Token):
     with database() as db:
         administrator(db, token)
-        return [dict(r) for r in db.execute('SELECT id,name,admin,blocked FROM users ORDER BY name')]
+        return [dict(r) for r in db.execute('SELECT id,name,admin,blocked,queue_limit FROM users ORDER BY name')]
+
+
+@router.put('/api/admin/users/{user_id}/queue-limit')
+def set_queue_limit(user_id: int, data: QueueLimit, token: Token):
+    with database() as db:
+        db.execute('BEGIN IMMEDIATE'); administrator(db, token)
+        if not db.execute('UPDATE users SET queue_limit=? WHERE id=?',(data.value,user_id)).rowcount: raise HTTPException(404)
+    return {'queue_limit': data.value}
+
+
+@router.get('/api/admin/users/{user_id}/access')
+def account_access(user_id: int, token: Token):
+    with database() as db:
+        administrator(db, token)
+        if not db.execute('SELECT 1 FROM users WHERE id=?',(user_id,)).fetchone(): raise HTTPException(404)
+        rows = db.execute("SELECT 'session' AS kind,public_id AS id,device AS label,expires FROM sessions WHERE owner=? AND expires>unixepoch() "
+                          "UNION ALL SELECT 'key',id,label,expires FROM api_keys WHERE owner=? AND expires>unixepoch() ORDER BY expires DESC", (user_id,user_id))
+        return [dict(row) for row in rows]
+
+
+@router.delete('/api/admin/users/{user_id}/access/{kind}/{credential_id}')
+def revoke_account_access(user_id: int, kind: Literal['session','key'], credential_id: str, token: Token):
+    with database() as db:
+        db.execute('BEGIN IMMEDIATE'); administrator(db,token)
+        sql = ('DELETE FROM sessions WHERE owner=? AND public_id=?' if kind=='session' else
+               'DELETE FROM api_keys WHERE owner=? AND id=?')
+        if not db.execute(sql,(user_id,credential_id)).rowcount: raise HTTPException(404)
+    return {'revoked':True}
 
 
 @router.patch('/api/admin/users/{user_id}')

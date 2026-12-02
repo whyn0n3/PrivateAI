@@ -1,4 +1,5 @@
 # Продолжение
+После `5a6db6b` добавлены per-user queue_limit и управление доступом в панели. Команды приёмки `python -m pytest -q` и `python -m tests.admin_browser`. Проверить удалённый запуск на актуальном HEAD, не путать отмену устаревшего run с ошибкой теста.
 После `05d22d8`: секция CPU/RAM/диск, `deploy/bootstrap.sh` и `deploy/update.sh`. Не запускайте `--apply` на рабочей станции. Приёмка на целевом сервере описана в docs/SERVER_SETUP.md.
 Клиентские изменения: docs/CLI_SETUP.md и docs/ANDROID_BUILD.md. Проверки `python -m pytest -q cli/tests/test_tui.py`, `python -m tests.android_emulator emulator-5586`. Артефакт release Android без подписи владельца.
 Удалённый прогон `46839097892` показал ошибку setup-android (`Failed to find package 'tools'`); в workflow использован штатный sdkmanager runner. Итог нового прогона проверять в PR №1.

@@ -48,6 +48,8 @@ def initialize() -> None:
         db.execute('BEGIN IMMEDIATE')
         if 'blocked' not in {r['name'] for r in db.execute('PRAGMA table_info(users)')}:
             db.execute('ALTER TABLE users ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0')
+        if 'queue_limit' not in {r['name'] for r in db.execute('PRAGMA table_info(users)')}:
+            db.execute('ALTER TABLE users ADD COLUMN queue_limit INTEGER NOT NULL DEFAULT 3 CHECK(queue_limit BETWEEN 1 AND 16)')
         if 'public_id' not in {r['name'] for r in db.execute('PRAGMA table_info(sessions)')}:
             db.execute('ALTER TABLE sessions ADD COLUMN public_id TEXT')
             db.execute("ALTER TABLE sessions ADD COLUMN device TEXT NOT NULL DEFAULT 'Не указано'")

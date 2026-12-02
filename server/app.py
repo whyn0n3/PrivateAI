@@ -61,7 +61,12 @@ async def lifespan(app: FastAPI):
     engine = Inference()
     app.state.engine = engine
     initialize()
-    app.state.queue = GenerationQueue()
+    def account_limit(owner: int) -> int:
+        with database() as db:
+            row = db.execute('SELECT queue_limit FROM users WHERE id=? AND blocked=0',(owner,)).fetchone()
+            if not row: raise HTTPException(401)
+            return row[0]
+    app.state.queue = GenerationQueue(account_limit=account_limit)
     app.state.attempts = deque()
     app.state.password_slots = asyncio.Semaphore(2)
     app.state.dummy_hash = passwords.hash(new_token())

@@ -86,6 +86,20 @@ def test_devices_keys_and_block(client):
     key = client.post('/api/keys', headers=alice, json={'label': 'build'}).json()
     api = bearer(key['key'])
     uid = client.get('/api/users/me', headers=api).json()['id']
+    access = f'/api/admin/users/{uid}/access'
+    assert client.get(access,headers=alice).status_code == 403
+    assert client.get(access,headers=api).status_code == 403
+    meta = client.get(access,headers=owner).json()
+    assert {r['kind'] for r in meta} == {'session','key'}
+    assert all(set(r) == {'id','label','kind','expires'} for r in meta)
+    extra = client.post('/api/keys',headers=alice,json={'label':'revoke-me'}).json()
+    assert client.delete(access+'/key/'+extra['id'],headers=owner).status_code == 200
+    assert client.get('/api/status',headers=bearer(extra['key'])).status_code == 401
+    limit = f'/api/admin/users/{uid}/queue-limit'
+    assert client.put(limit,headers=alice,json={'value':1}).status_code == 403
+    assert client.put(limit,headers=owner,json={'value':17}).status_code == 422
+    assert client.put(limit,headers=owner,json={'value':1}).status_code == 200
+    assert app.state.queue.account_limit(uid) == 1
     assert key['key'] not in client.get('/api/keys', headers=alice).text
     assert client.get('/api/auth/sessions', headers=api).status_code == 403
     assert client.post('/api/keys', headers=api, json={'label': 'another'}).status_code == 403

@@ -8,9 +8,10 @@ from fastapi import HTTPException, Request
 class GenerationQueue:
     """FIFO admission. All changes run on the single API event loop."""
 
-    def __init__(self, capacity: int = 64, per_user: int = 3):
+    def __init__(self, capacity: int = 64, per_user: int = 3, account_limit=None):
         self.capacity = capacity
         self.per_user = per_user
+        self.account_limit = account_limit
         self.pending: dict[object, int] = {}
         self.active: int | None = None
         self.users: Counter[int] = Counter()
@@ -21,7 +22,8 @@ class GenerationQueue:
 
     @asynccontextmanager
     async def slot(self, owner: int, request: Request):
-        if len(self.pending) >= self.capacity or self.users[owner] >= self.per_user:
+        limit = self.account_limit(owner) if self.account_limit else self.per_user
+        if len(self.pending) >= self.capacity or self.users[owner] >= limit:
             raise HTTPException(429, 'Очередь заполнена')
         ticket = object()
         self.pending[ticket] = owner

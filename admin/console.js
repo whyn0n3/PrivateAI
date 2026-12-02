@@ -30,7 +30,8 @@ function render() {
     const button = document.createElement('button'); button.disabled = user.id === ownId;
     button.textContent = user.blocked ? 'Разблокировать' : 'Заблокировать';
     button.onclick = () => { selected = user; byId('question').textContent = `${button.textContent} ${user.name}? ${user.blocked ? 'Потребуется новый вход.' : 'Все ключи и сессии будут отозваны.'}`; byId('confirm').showModal(); };
-    row.append(title, state, button); list.append(row);
+    const access = document.createElement('button'); access.textContent='Доступ'; access.onclick=()=>openAccess(user);
+    row.append(title, state, access, button); list.append(row);
   }
   if (!list.children.length) list.textContent = 'Пользователи не найдены.';
 }
@@ -82,3 +83,30 @@ byId('logout').onclick = async () => {
   catch (error) { notice(error.message); }
 };
 byId('theme').onclick = () => document.documentElement.classList.toggle('light');
+
+async function openAccess(user) {
+  selected = user; const dialog=byId('access'); const list=byId('credentials');
+  byId('access-title').textContent='Доступ: '+user.name; byId('limit').value=user.queue_limit;
+  byId('access-note').textContent='Загрузка…'; list.replaceChildren(); if (!dialog.open) dialog.showModal();
+  try {
+    const rows=await api(`/api/admin/users/${user.id}/access`);
+    if (!dialog.open || selected.id!==user.id) return;
+    for (const cred of rows) {
+      const row=document.createElement('li'), title=document.createElement('span'), revoke=document.createElement('button');
+      title.textContent=`${cred.kind==='key'?'Ключ':'Сессия'} · ${cred.label} · до ${new Date(cred.expires*1000).toLocaleDateString()}`;
+      revoke.textContent='Отозвать'; revoke.onclick=async()=>{
+        if (!window.confirm(`Отозвать ${cred.label} у ${user.name}?`)) return;
+        try { await api(`/api/admin/users/${user.id}/access/${cred.kind}/${cred.id}`,'DELETE'); row.remove(); byId('access-note').textContent='Отозвано'; }
+        catch(error){byId('access-note').textContent=error.message;}
+      }; row.append(title,revoke); list.append(row);
+    }
+    byId('access-note').textContent=rows.length?'':'Нет действующих сессий или ключей';
+  } catch(error){byId('access-note').textContent=error.message;}
+}
+byId('close-access').onclick=()=>byId('access').close();
+byId('save-limit').onclick=async()=>{
+  const value=byId('limit').valueAsNumber;
+  if (!Number.isInteger(value) || value<1 || value>16) {byId('access-note').textContent='Допустимо от 1 до 16'; return;}
+  try {await api(`/api/admin/users/${selected.id}/queue-limit`,'PUT',{value}); selected.queue_limit=value; byId('access-note').textContent='Лимит сохранён';}
+  catch(error){byId('access-note').textContent=error.message;}
+};
