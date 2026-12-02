@@ -6,6 +6,7 @@ from collections import deque
 from contextlib import aclosing, asynccontextmanager
 from typing import Literal
 from uuid import uuid4
+from pathlib import Path
 
 from argon2.exceptions import VerifyMismatchError
 from fastapi import FastAPI, HTTPException, Request
@@ -14,6 +15,7 @@ from fastapi.responses import JSONResponse
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, SecretStr
 from starlette.concurrency import run_in_threadpool
+from starlette.staticfiles import StaticFiles
 
 from .queue import GenerationQueue
 from .access import Token, User, administrator, identity, router
@@ -68,6 +70,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title='PrivateAI', version='0.1.0', lifespan=lifespan)
 app.add_middleware(BodyLimit)
 app.include_router(router)
+app.mount('/admin', StaticFiles(directory=Path(__file__).resolve().parents[1] / 'admin', html=True), name='console')
 
 
 @app.exception_handler(RequestValidationError)

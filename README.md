@@ -31,6 +31,10 @@ $env:PRIVATEAI_INFERENCE='mock'
 
 ![Терминал PrivateAI: проверка на синтетическом диалоге](docs/screenshots/tui.svg)
 
+[Веб-консоль](docs/ADMIN_GUIDE.md) доступна у запущенного API по `/admin/`. [Управление устройствами, ключами и экспорт из CLI](docs/CLI_SETUP.md).
+
+![Панель PrivateAI: тестовые аккаунты, Mock Inference](docs/screenshots/admin.png)
+
 Если EXE ещё не собран, замените `.\dist\PrivateAI-Windows-x64.exe` на `.\.venv\Scripts\python.exe -m cli.main`. Для сборки установите `pyinstaller==6.22.3` в `.venv` и выполните `pwsh -File cli/build.ps1`. В Linux используйте `.venv/bin/python`; для сохранения входа нужен рабочий системный keyring.
 
 **Проверка:** `.\.venv\Scripts\python.exe -m pip install pytest==9.2.0`, затем `.\.venv\Scripts\python.exe -m pytest -q`. Ошибка подключения обычно означает, что первое окно закрыто; проверьте `Invoke-RestMethod http://127.0.0.1:8000/ready`.

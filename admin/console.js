@@ -1,0 +1,67 @@
+const byId = id => document.getElementById(id);
+let token = '', accounts = [], ownId, selected;
+const notice = text => { byId('notice').textContent = text; };
+
+async function api(path, method = 'GET', data) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const response = await fetch(path, { method, headers, body: JSON.stringify(data), cache: 'no-store', redirect: 'error' });
+  if (!response.ok) throw Error(({401:'Вход отклонён или истекла сессия.',403:'Требуются права администратора.',429:'Слишком много запросов. Попробуйте позже.'})[response.status] || `Запрос не выполнен: HTTP ${response.status}`);
+  return response.json();
+}
+function render() {
+  const list = byId('users'); list.replaceChildren();
+  for (const user of accounts.filter(u => u.name.toLowerCase().includes(byId('filter').value.toLowerCase()))) {
+    const row = document.createElement('li');
+    const title = document.createElement('strong'); title.textContent = user.name;
+    const state = document.createElement('span'); state.textContent = user.blocked ? 'Заблокирован' : user.admin ? 'Администратор' : 'Пользователь';
+    const button = document.createElement('button'); button.disabled = user.id === ownId;
+    button.textContent = user.blocked ? 'Разблокировать' : 'Заблокировать';
+    button.onclick = () => { selected = user; byId('question').textContent = `${button.textContent} ${user.name}? ${user.blocked ? 'Потребуется новый вход.' : 'Все ключи и сессии будут отозваны.'}`; byId('confirm').showModal(); };
+    row.append(title, state, button); list.append(row);
+  }
+  if (!list.children.length) list.textContent = 'Пользователи не найдены.';
+}
+async function refresh() {
+  notice('Загрузка…');
+  try {
+    const [users, status] = await Promise.all([api('/api/admin/users'), api('/api/status')]);
+    accounts = users; render();
+    for (const [id, value] of Object.entries({mode:status.inference, active:status.active, queued:status.queued})) byId(id).textContent = value;
+    notice('Данные обновлены');
+  } catch (error) {
+    accounts = []; render();
+    for (const id of ['mode','active','queued']) byId(id).textContent = '—';
+    notice(error.message); throw error;
+  }
+}
+byId('login').onsubmit = async event => {
+  event.preventDefault(); const form = event.currentTarget; const data = Object.fromEntries(new FormData(form));
+  form.elements.password.value = ''; const button = form.querySelector('button'); button.disabled = true;
+  try {
+    token = (await api('/api/auth/login','POST',{...data, device:'Веб-консоль'})).access_token;
+    ownId = (await api('/api/users/me')).id;
+    await refresh(); form.hidden = true; byId('overview').hidden = false; byId('filter').focus();
+  } catch (error) {
+    if (token) await api('/api/auth/logout','POST').catch(() => {});
+    token = ''; notice(error.message);
+  } finally { button.disabled = false; }
+};
+byId('filter').oninput = render;
+byId('refresh').onclick = () => refresh().catch(() => {});
+byId('cancel').onclick = () => byId('confirm').close();
+byId('apply').onclick = async () => {
+  byId('confirm').close();
+  try { await api(`/api/admin/users/${selected.id}`, 'PATCH', {blocked:!selected.blocked}); await refresh(); }
+  catch (error) { notice(error.message); }
+};
+byId('invite').onclick = async () => {
+  const output = byId('code'); output.hidden = true;
+  try { output.textContent = (await api('/api/admin/invites','POST')).invite; output.hidden = false; notice('Передайте одноразовое приглашение приватно.'); }
+  catch (error) { notice(error.message); }
+};
+byId('logout').onclick = async () => {
+  try { await api('/api/auth/logout','POST'); location.reload(); }
+  catch (error) { notice(error.message); }
+};
+byId('theme').onclick = () => document.documentElement.classList.toggle('light');
