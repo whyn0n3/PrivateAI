@@ -123,7 +123,7 @@ def choose(channel, server, token, body):
     finally: channel.close()
 
 
-def panel(server=None, token=None):
+def panel(server=None, token=None, motion='full'):
     if os.name != 'nt':
         raise ValueError('Для Computer Use требуется Windows')
     import tkinter as tk
@@ -135,6 +135,21 @@ def panel(server=None, token=None):
     root.configure(bg='#111827', padx=14, pady=12)
     root.attributes('-topmost', True)
     root.resizable(False, False)
+    style = ttk.Style(root)
+    style.theme_use('clam')
+    style.configure('.',background='#111827',foreground='#f8fafc',font=('Segoe UI',10))
+    style.configure('TButton',padding=(9,6),background='#253249',borderwidth=0)
+    style.map('TButton',background=[('active','#493684')])
+    style.configure('TEntry',fieldbackground='#1a2232',foreground='#f8fafc',padding=5)
+    style.map('TCombobox',fieldbackground=[('readonly','#1a2232')],foreground=[('readonly','#f8fafc')])
+    style.configure('Danger.TButton',background='#82243a',foreground='white')
+    style.configure('Activity.Horizontal.TProgressbar',troughcolor='#1a2232',background='#22d3ee',borderwidth=0,thickness=4)
+    root.option_add('*TCombobox*Listbox.background','#1a2232')
+    root.option_add('*TCombobox*Listbox.foreground','#f8fafc')
+    if motion != 'disabled':
+        root.attributes('-alpha',.5)
+        for index in range(1,6):
+            root.after(index*(32 if motion=='full' else 16),lambda n=index: root.attributes('-alpha',.5+n*.1))
     hotkey = 0x502
     import threading
     stopped, ready, registered = threading.Event(), threading.Event(), threading.Event()
@@ -178,6 +193,9 @@ def panel(server=None, token=None):
     sequence_status = tk.StringVar(value='Маршрут пуст')
     title = tk.Label(root, text='◈  PRIVATE AI   /   COMPUTER USE', fg='#22d3ee', bg='#111827', font=('Segoe UI', 12, 'bold'))
     title.pack(anchor='w')
+    progress = ttk.Progressbar(root,style='Activity.Horizontal.TProgressbar',mode='indeterminate',length=340)
+    progress.pack(fill='x',pady=(4,8))
+    was_active = False
     ttk.Label(root, textvariable=clock).pack(fill='x')
     window_box = ttk.Combobox(root, state='readonly', width=48)
     item_box = ttk.Combobox(root, state='readonly', width=48)
@@ -272,8 +290,9 @@ def panel(server=None, token=None):
         def fade(alpha):
             for strip in snapshot:
                 if strip.winfo_exists(): strip.attributes('-alpha', alpha)
-        for delay, alpha in [(200,.8),(400,.5),(600,.25)]:
-            root.after(delay, lambda a=alpha: fade(a))
+        if motion == 'full':
+            for delay, alpha in [(200,.8),(400,.5),(600,.25)]:
+                root.after(delay, lambda a=alpha: fade(a))
         root.after(800, lambda: clear_borders() if snapshot == borders else None)
 
     def cancel():
@@ -340,9 +359,14 @@ def panel(server=None, token=None):
         process.start(); sender.close()
 
     def tick():
-        nonlocal operations, plan
+        nonlocal operations, plan, was_active
         if stopped.is_set():
             stop(); return
+        active = process is not None
+        if active != was_active:
+            was_active = active
+            if active and motion=='full': progress.start(45)
+            else: progress.stop()
         clock.set(f'Операций: {operations}   ·   {int(time.monotonic()-started)} с   ·   Стоп: Ctrl+Alt+F12')
         if process and receiver.poll():
             try: ok, data = receiver.recv()
@@ -410,7 +434,7 @@ def panel(server=None, token=None):
         ttk.Button(bar,text=label,command=fn).pack(side='left')
     if server: ttk.Button(bar,text='Модель',command=lambda: start('plan')).pack(side='left')
     pause_button = ttk.Button(bar,text='Пауза',command=pause); pause_button.pack(side='left')
-    ttk.Button(bar,text='Стоп',command=stop).pack(side='left')
+    ttk.Button(bar,text='Стоп',style='Danger.TButton',command=stop).pack(side='left')
     if server:
         route_bar = ttk.Frame(root); route_bar.pack(fill='x',pady=4)
         ttk.Button(route_bar,text='+ Шаг',command=add_step).pack(side='left')

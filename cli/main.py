@@ -89,7 +89,9 @@ def main():
     ask.add_argument('prompt')
     ask.add_argument('--chat-id')
     commands.add_parser('show').add_argument('chat_id', type=public_id)
-    commands.add_parser('computer', help='Локальная панель Windows UI Automation').add_argument('--model', action='store_true')
+    computer = commands.add_parser('computer', help='Локальная панель Windows UI Automation')
+    computer.add_argument('--model', action='store_true')
+    computer.add_argument('--motion', choices=['full','reduced','disabled'], default='full')
     commands.add_parser('browser', help='Семантическое управление отдельным окном Edge').add_argument('url')
     args = parser.parse_args()
     service = 'PrivateAI:' + args.server
@@ -99,9 +101,9 @@ def main():
             if args.model:
                 token = os.getenv('PRIVATEAI_TOKEN') or keyring.get_password(service, 'session')
                 if not token: raise ValueError('Сначала выполните login')
-                panel(args.server, token)
+                panel(args.server, token, motion=args.motion)
             else:
-                panel()
+                panel(motion=args.motion)
             return
         if args.command == 'browser':
             from cli.browser import browse

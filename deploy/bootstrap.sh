@@ -10,7 +10,7 @@ fi
 repo=$(realpath ..)
 # The timer executes files in this checkout as root. Never trust a writable checkout.
 unsafe=$(find "$repo" -xdev \( ! -user root -o -perm /022 -o -type l \) -print -quit)
-[[ -z $unsafe ]] || { echo 'Нужна отдельная root-owned копия без ссылок и групповой/общей записи'; exit 1; }
+[[ -z $unsafe ]] || { printf 'Нужна отдельная root-owned копия без ссылок и групповой/общей записи. Проверьте: %s\n' "$unsafe"; exit 1; }
 ancestor=$(dirname "$repo")
 while [[ $ancestor != / ]]; do
   [[ $(stat -c '%u' "$ancestor") == 0 ]] && (( (8#$(stat -c '%a' "$ancestor") & 8#022) == 0 )) || { echo 'Незащищённый родительский каталог'; exit 1; }
