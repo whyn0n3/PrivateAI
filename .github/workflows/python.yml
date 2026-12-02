@@ -1,6 +1,7 @@
 name: PrivateAI API and terminal
 on:
   push:
+    branches: [main]
     tags: ['v[0-9]*']
   pull_request:
     paths: ['server/**', 'shared/**', 'cli/**', 'tests/**', 'benchmarks/**', 'admin/**', 'android/**', 'design/**', 'deploy/**', 'build-scripts/**', 'docs/**', '*.md', 'mypy.ini', '.dockerignore', '.github/workflows/python.yml']
@@ -131,6 +132,7 @@ jobs:
           [[ "$GITHUB_REF_NAME" == v0.1.0-beta.1 || "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){2}$ ]]
           git merge-base --is-ancestor HEAD origin/main
   sign-android:
+    if: github.ref_name != 'v0.1.0-beta.1'
     needs: release-gate
     environment: release-signing
     runs-on: ubuntu-latest
@@ -158,6 +160,7 @@ jobs:
             signed/PrivateAI-Android.apk
             signed/SHA256SUMS
   sign-windows:
+    if: github.ref_name != 'v0.1.0-beta.1'
     needs: release-gate
     runs-on: windows-latest
     environment: release-signing
@@ -204,3 +207,29 @@ jobs:
           if [[ "$GITHUB_REF_NAME" == v0.1.0-beta.1 ]]; then flags+=(--prerelease); notes=docs/releases/v0.1.0-beta.1.md; fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --draft "${flags[@]}" --notes-file "$notes" \
             artifacts/signed-windows/*.exe artifacts/signed-android/*.apk artifacts/server/*.tar.gz artifacts/server/*.sh CLIENT-SHA256SUMS SHA256SUMS
+  beta-preview:
+    if: github.ref_name == 'v0.1.0-beta.1'
+    needs: release-gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Verify preview files and prepare a prerelease draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir preview
+          for item in PrivateAI-Android-debug PrivateAI-Windows-x64 PrivateAI-Server; do
+            (cd "artifacts/$item" && sha256sum -c SHA256SUMS)
+          done
+          cp artifacts/PrivateAI-Android-debug/PrivateAI-Android-debug.apk preview/
+          cp artifacts/PrivateAI-Windows-x64/PrivateAI-Windows-x64.exe preview/PrivateAI-Windows-x64-unsigned.exe
+          cp artifacts/PrivateAI-Server/{PrivateAI-Install.sh,PrivateAI-Server.tar.gz} preview/
+          (cd preview && sha256sum PrivateAI-* > SHA256SUMS && sha256sum -c SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --prerelease --latest=false \
+            --notes-file docs/releases/v0.1.0-beta.1.md preview/*
