@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 208" role="img" aria-labelledby="title subtitle">
+  <title id="title">PrivateAI</title><desc id="subtitle">Собственный сервер · Терминал · Android</desc>
+  <defs><linearGradient id="bg"><stop stop-color="#101726"/><stop offset="1" stop-color="#241938"/></linearGradient></defs>
+  <rect width="1080" height="208" rx="22" fill="url(#bg)"/>
+  <g transform="translate(40 40) scale(2)"><rect width="64" height="64" rx="16" fill="#111827" stroke="#394661"/><path d="M14 48V19l18-8 17 8-17 8-9-4v20z" fill="#8b5cf6"/><path d="m28 32 22-10v11L28 43z" fill="#3b82f6"/><circle cx="46" cy="46" r="5" fill="#22d3ee"/></g>
+  <g font-family="Segoe UI,Arial,sans-serif"><text x="212" y="67" fill="#67e8f9" font-size="18" letter-spacing="4">СВОЙ СЕРВЕР</text><text x="207" y="134" fill="#f8fafc" font-size="70" font-weight="700">PrivateAI</text><text x="213" y="172" fill="#cbd5e1" font-size="23">Терминал · Android · Управление доступом</text></g>
+  <g fill="none" stroke="#69568e" stroke-width="2"><path d="m851 0-59 59 49 49-100 100m187-208-59 59 49 49-100 100m187-208-59 59 49 49-100 100"/></g>
+</svg>

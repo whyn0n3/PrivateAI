@@ -1,0 +1,43 @@
+name: privateai
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    tmpfs: ['/tmp:size=32m,mode=1777']
+    environment:
+      PRIVATEAI_ENV: production
+      PRIVATEAI_RELEASE_DIR: /releases
+      PRIVATEAI_DB: /data/${PRIVATEAI_DB_FILENAME:-privateai.sqlite3}
+      PRIVATEAI_INFERENCE: llama.cpp
+      PRIVATEAI_ENGINE_URL: ${PRIVATEAI_ENGINE_URL:?Specify a private llama-server URL}
+      PRIVATEAI_MODEL: ${PRIVATEAI_MODEL:?Specify the loaded model alias}
+      PRIVATEAI_CONTEXT: ${PRIVATEAI_CONTEXT:-4096}
+      PRIVATEAI_VISION: ${PRIVATEAI_VISION:-0}
+    extra_hosts: [host.docker.internal:host-gateway]
+    volumes: [database:/data, 'releases:/releases:ro']
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 30s
+      timeout: 4s
+      retries: 3
+  proxy:
+    image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    environment:
+      PRIVATEAI_DOMAIN: ${PRIVATEAI_DOMAIN:?Specify the public DNS name}
+    ports: ['80:80', '443:443']
+    volumes: ['./Caddyfile:/etc/caddy/Caddyfile:ro', 'certificates:/data', 'proxy_config:/config']
+    depends_on:
+      api:
+        condition: service_healthy
+volumes:
+  releases:
+  database:
+  certificates:
+  proxy_config:

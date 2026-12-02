@@ -1,0 +1,13 @@
+**
+!server/
+!server/*.py
+!server/migrations/
+!server/migrations/**
+!server/requirements.txt
+!server/Dockerfile
+!shared/
+!shared/*.py
+!admin/
+!admin/*.html
+!admin/*.css
+!admin/*.js

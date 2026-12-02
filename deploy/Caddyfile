@@ -1,0 +1,23 @@
+{
+    servers {
+        timeouts {
+            read_header 10s
+            read_body 30s
+        }
+    }
+}
+{$PRIVATEAI_DOMAIN} {
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy no-referrer
+        Cache-Control "no-store"
+        -Server
+    }
+    request_body {
+        max_size 256KB
+    }
+    reverse_proxy api:8000 {
+        flush_interval -1
+    }
+}

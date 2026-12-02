@@ -1,0 +1,235 @@
+name: PrivateAI API and terminal
+on:
+  push:
+    branches: [main]
+    tags: ['v[0-9]*']
+  pull_request:
+    paths: ['server/**', 'shared/**', 'cli/**', 'tests/**', 'benchmarks/**', 'admin/**', 'android/**', 'design/**', 'deploy/**', 'build-scripts/**', 'docs/**', '*.md', 'mypy.ini', '.dockerignore', '.github/workflows/python.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: python-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r server/requirements.txt -r cli/requirements.txt pytest==9.2.0
+      - run: python -m pip check
+      - run: python build-scripts/python-notices.py "$RUNNER_TEMP/THIRD-PARTY-NOTICES.txt" server/requirements.txt cli/requirements.txt
+      - run: python -m pytest -q
+      - name: PostgreSQL migration and HTTP integration
+        shell: bash
+        run: |
+          export POSTGRES_PASSWORD=$(openssl rand -hex 24)
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          docker run -d --name pai-ci-db -e POSTGRES_PASSWORD -p 127.0.0.1::5432 postgres@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+          trap 'docker rm -fv pai-ci-db >/dev/null' EXIT
+          for i in {1..30}; do docker exec pai-ci-db pg_isready -h 127.0.0.1 -U postgres && break; sleep 1; done
+          port=$(docker port pai-ci-db 5432/tcp | cut -d: -f2)
+          PRIVATEAI_TEST_PG_URL="postgresql://postgres:$POSTGRES_PASSWORD@127.0.0.1:$port/postgres" python -m tests.postgres_api
+      - run: python -m tests.documentation
+      - run: python build-scripts/server-package.py artifacts/server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PrivateAI-Server
+          path: artifacts/server/
+          retention-days: 5
+      - run: python -m pip install pip-audit==2.10.1 && python -m pip_audit -r server/requirements.txt
+      - run: node --check admin/console.js
+      - run: docker build -f server/Dockerfile -t privateai-ci .
+      - run: docker run --rm --network none privateai-ci python -c "from server.app import app; assert app.title.startswith('PrivateAI')"
+      - run: docker compose -f deploy/docker-compose.yml config --quiet
+        env:
+          PRIVATEAI_DOMAIN: privateai.invalid
+          PRIVATEAI_MODEL: chat
+          PRIVATEAI_ENGINE_URL: http://engine:8080
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0"'
+      - run: ./android/gradlew -p android :app:assembleDebug :app:assembleRelease
+        env:
+          PRIVATEAI_BUILD_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.1.0-beta.1' }}
+      - name: Exercise release signing with a disposable Android key
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          key=$(mktemp -d "$RUNNER_TEMP/android-signing-XXXXXX")
+          trap 'rm -f "$key/test.p12"; rmdir "$key"' EXIT
+          export PRIVATEAI_STORE_PASS=$(openssl rand -hex 24)
+          export PRIVATEAI_KEY_PASS="$PRIVATEAI_STORE_PASS" PRIVATEAI_ALIAS=fixture
+          keytool -genkeypair -alias fixture -keyalg RSA -keysize 2048 -validity 2 -dname CN=PrivateAI-Fixture \
+            -keystore "$key/test.p12" -storepass:env PRIVATEAI_STORE_PASS -keypass:env PRIVATEAI_KEY_PASS
+          export PRIVATEAI_KEYSTORE=$(base64 -w0 "$key/test.p12")
+          bash build-scripts/sign-android.sh
+          (cd signed && sha256sum -c SHA256SUMS)
+      - run: |
+          mkdir artifacts
+          cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/PrivateAI-Android-debug.apk
+          cd artifacts && sha256sum *.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PrivateAI-Android-debug
+          path: artifacts/
+          retention-days: 5
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-android-input
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 1
+  windows:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m venv .venv
+      - run: .venv/Scripts/python.exe -m pip install -r server/requirements.txt -r cli/requirements.txt pytest==9.2.0 pyinstaller==6.22.3
+      - run: ./cli/build.ps1
+        env:
+          PRIVATEAI_BUILD_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.1.0-beta.1' }}
+      - run: .venv/Scripts/python.exe -m pip install mypy==1.19.1
+      - run: .venv/Scripts/python.exe -m mypy --config-file mypy.ini
+      - run: ./tests/update-windows.ps1
+      - run: .venv/Scripts/python.exe -m pytest -q tests/test_cli_http.py
+        env:
+          PRIVATEAI_TEST_EXE: dist/PrivateAI-Windows-x64.exe
+      - run: (Get-FileHash dist/PrivateAI-Windows-x64.exe).Hash.ToLower() + '  PrivateAI-Windows-x64.exe' | Set-Content -Encoding ascii dist/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PrivateAI-Windows-x64
+          path: dist/
+          retention-days: 5
+  release-gate:
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    needs: [test, android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require a version tag on the main history
+        run: |
+          [[ "$GITHUB_REF_NAME" == v0.1.0-beta.1 || "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){2}$ ]]
+          git merge-base --is-ancestor HEAD origin/main
+  sign-android:
+    if: github.ref_name != 'v0.1.0-beta.1'
+    needs: release-gate
+    environment: release-signing
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"'
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-android-input
+          path: android/app/build/outputs/apk/release
+      - run: bash build-scripts/sign-android.sh
+        env:
+          PRIVATEAI_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PRIVATEAI_STORE_PASS: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          PRIVATEAI_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PRIVATEAI_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-android
+          path: |
+            signed/PrivateAI-Android.apk
+            signed/SHA256SUMS
+  sign-windows:
+    if: github.ref_name != 'v0.1.0-beta.1'
+    needs: release-gate
+    runs-on: windows-latest
+    environment: release-signing
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: PrivateAI-Windows-x64
+          path: dist
+      - run: ./build-scripts/sign-windows.ps1
+        env:
+          PRIVATEAI_PFX: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          PRIVATEAI_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+      - run: (Get-FileHash dist/PrivateAI-Windows-x64.exe).Hash.ToLower() + '  PrivateAI-Windows-x64.exe' | Set-Content -Encoding ascii dist/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-windows
+          path: dist/
+  release:
+    needs: [sign-windows, sign-android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: signed-*
+          path: artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: PrivateAI-Server
+          path: artifacts/server
+      - name: Verify both archives and stage a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd artifacts/signed-windows && sha256sum -c SHA256SUMS)
+          (cd artifacts/signed-android && sha256sum -c SHA256SUMS)
+          (cd artifacts/server && sha256sum -c SHA256SUMS)
+          cat artifacts/{signed-windows,signed-android}/SHA256SUMS > CLIENT-SHA256SUMS
+          cat CLIENT-SHA256SUMS artifacts/server/SHA256SUMS > SHA256SUMS
+          flags=(); notes=CHANGELOG.md
+          if [[ "$GITHUB_REF_NAME" == v0.1.0-beta.1 ]]; then flags+=(--prerelease); notes=docs/releases/v0.1.0-beta.1.md; fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft "${flags[@]}" --notes-file "$notes" \
+            artifacts/signed-windows/*.exe artifacts/signed-android/*.apk artifacts/server/*.tar.gz artifacts/server/*.sh CLIENT-SHA256SUMS SHA256SUMS
+  beta-preview:
+    if: github.ref_name == 'v0.1.0-beta.1'
+    needs: release-gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Verify preview files and prepare a prerelease draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir preview
+          for item in PrivateAI-Android-debug PrivateAI-Windows-x64 PrivateAI-Server; do
+            (cd "artifacts/$item" && sha256sum -c SHA256SUMS)
+          done
+          cp artifacts/PrivateAI-Android-debug/PrivateAI-Android-debug.apk preview/
+          cp artifacts/PrivateAI-Windows-x64/PrivateAI-Windows-x64.exe preview/PrivateAI-Windows-x64-unsigned.exe
+          cp artifacts/PrivateAI-Server/{PrivateAI-Install.sh,PrivateAI-Server.tar.gz} preview/
+          (cd preview && sha256sum PrivateAI-* > SHA256SUMS && sha256sum -c SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --prerelease --latest=false \
+            --notes-file docs/releases/v0.1.0-beta.1.md preview/*

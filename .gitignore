@@ -7,6 +7,7 @@ __pycache__/
 *.so
 
 # Distribution / packaging
+/android/.kotlin/
 .Python
 build/
 develop-eggs/
@@ -221,3 +222,24 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local workstation inventory
+/ENVIRONMENT.local.md
+*.sqlite*
+*.db
+*.db-*
+*.privateai-bak
+/deploy/backups/
+/deploy/.secrets/
+/deploy/.pg-init-*/
+*.gguf
+*.safetensors
+*.jks
+*.keystore
+*.pem
+*.key
+.env.*
+!.env.example
+node_modules/
+.gradle/
+local.properties

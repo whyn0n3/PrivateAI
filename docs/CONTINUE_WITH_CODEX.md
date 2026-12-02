@@ -1,0 +1,4 @@
+# Как продолжить работу после перерыва
+Начните с [HANDOFF.md](../HANDOFF.md), [TASKS.md](../TASKS.md) и [матрицы](COMPLIANCE.md); сравните записи с `git status -sb`, `git log -5 --oneline` и `gh pr list --limit 5`. При расхождении проверьте реальный код и SHA. Сохраните прежние незакоммиченные изменения, не заменяйте их копией ветки.
+
+Один этап — один работающий сценарий, его тест и контрольная точка. В PowerShell сохраняйте длинный вывод, например `.\.venv\Scripts\python.exe -m pytest -q *> "$env:TEMP\privateai-tests.log"`, проверяйте `$LASTEXITCODE`, читайте `Get-Content "$env:TEMP\privateai-tests.log" -Tail 20`. Не открывайте бинарники, историю Git целиком и каталоги сборок. Для первого реального GPU используйте [протокол приёмки](SERVER_ACCEPTANCE.md); отсутствие замеров не заменяйте оценкой Mock.

@@ -1,0 +1,4 @@
+# Работа с исходниками
+Из корня checkout проверьте `git status -sb`, прочитайте [AGENTS.md](../AGENTS.md) и [HANDOFF.md](../HANDOFF.md). Используйте `.venv`; зависимости и команды подготовки приведены в [CLI_BUILD.md](CLI_BUILD.md). На Windows запустите `.\.venv\Scripts\python.exe -m pytest -q`. Для проверки уже собранного EXE установите `PRIVATEAI_TEST_EXE=dist/PrivateAI-Windows-x64.exe`; для контейнерных тестов при работающем Docker — `PRIVATEAI_TEST_DOCKER=1`.
+
+Изменение HTTP проверяйте через клиент с успешным и отклонённым запросом. Для PostgreSQL используйте отдельный тестовый экземпляр по [POSTGRES.md](POSTGRES.md). Android собирается по [ANDROID_BUILD.md](ANDROID_BUILD.md). Законченный этап: проверить `git diff --check`, состав индекса и результат CI, обновить статус, отправить тематическую ветку без слияния.
