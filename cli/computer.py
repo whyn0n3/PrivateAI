@@ -57,7 +57,7 @@ def worker(channel, op, args):
                     payload = tr('Состояние окна подтверждено','Window state verified')
                 channel.send((True, payload)); return
             items = controls(hwnd, pid)
-            if op == 'inspect':
+            if op in ('inspect','discover','pick-drop'):
                 payload = [row[:4] for row in items]
             else:
                 rid, kind, name, bounds = args[2]
@@ -65,7 +65,11 @@ def worker(channel, op, args):
                 if not match:
                     raise ValueError(tr('Элемент изменился: обновите список', 'Control changed: refresh the list'))
                 element = match[-1]
-                if op == 'invoke' and kind == 'Button':
+                if op == 'drag-to':
+                    other = next((row for row in items if row[:3] == tuple(args[3][:3])), None)
+                    if not other or other[:3] == match[:3]: raise ValueError(tr('Цель изменилась','Target changed'))
+                    payload = drag_to(hwnd,pid,element,other[-1])
+                elif op == 'invoke' and kind == 'Button':
                     element.iface_invoke.Invoke()
                     payload = tr('UIA Invoke выполнен. Проверьте новое состояние окна.', 'UIA Invoke complete. Verify the new window state.')
                 elif op == 'fill' and kind == 'Edit':
@@ -73,7 +77,7 @@ def worker(channel, op, args):
                     if element.iface_value.CurrentValue != args[3]:
                         raise ValueError(tr('Значение поля не подтверждено', 'Field value was not verified'))
                     payload = tr('Текст подтверждён чтением поля через UIA.', 'Text verified through UIA readback.')
-                elif op in ('mouse', 'keyboard', 'double-click', 'right-click', 'drag', 'scroll-up', 'scroll-down'):
+                elif op in ('mouse', 'keyboard', 'double-click', 'right-click', 'drag', 'scroll-up', 'scroll-down','home','end','select-all'):
                     payload = native_input(hwnd, pid, element, kind, op, args[3])
                 else:
                     raise ValueError(tr('Действие не соответствует типу элемента', 'Action does not match the control type'))
@@ -126,6 +130,12 @@ def native_input(window, pid, element, kind, op, text):
         point = (rect.right // 2) | ((rect.bottom // 2) << 16)
         send(0x201, 1, point); send(0x202, 0, point)
         return tr('Нажатие передано выбранной кнопке.', 'Click delivered to the selected button.')
+    if op in ('home','end','select-all') and kind == 'Edit':
+        if op == 'select-all': send(0xB1,0,-1)
+        else:
+            key = 0x24 if op == 'home' else 0x23
+            send(0x100,key); send(0x101,key)
+        return tr('Команда поля передана','Edit command sent')
     if op == 'keyboard' and kind == 'Edit' and len(text) <= 256 and text.isprintable():
         # Send printable UTF-16 units only. Do not synthesize global shortcuts.
         send(0xB1, 0, -1)
@@ -136,6 +146,31 @@ def native_input(window, pid, element, kind, op, text):
             raise ValueError(tr('Введённый текст не подтверждён чтением поля', 'Field readback did not match input'))
         return tr('Клавиатурный ввод подтверждён чтением поля.', 'Keyboard input verified by reading the field.')
     raise ValueError(tr('Требуется кнопка или обычное поле и 1–256 печатных символов', 'Select a button or a regular field and enter 1–256 printable characters'))
+
+
+def drag_to(window, pid, source, target) -> str:
+    """Send source-relative drag messages; never move the physical mouse or target another process."""
+    user32 = ctypes.windll.user32
+    centers = []
+    for control in (source,target):
+        child = control.handle
+        owner = wintypes.DWORD(); rect = wintypes.RECT()
+        user32.GetWindowThreadProcessId(child, ctypes.byref(owner))
+        if not child or owner.value != pid or not user32.IsChild(window,child) or not user32.GetClientRect(child,ctypes.byref(rect)):
+            raise ValueError('Invalid drag target')
+        point = wintypes.POINT(rect.right//2,rect.bottom//2)
+        if not user32.ClientToScreen(child,ctypes.byref(point)) or not user32.ScreenToClient(source.handle,ctypes.byref(point)):
+            raise ValueError('Invalid drag coordinates')
+        if not all(-32768 <= coord <= 32767 for coord in (point.x,point.y)): raise ValueError('Coordinates out of range')
+        centers.append((point.x & 65535) | ((point.y & 65535)<<16))
+    def send(message, key, point):
+        result = ctypes.c_size_t()
+        if not user32.SendMessageTimeoutW(source.handle,message,key,point,2,300,ctypes.byref(result)):
+            raise ValueError('Control did not acknowledge drag')
+    send(0x201,1,centers[0])
+    try: send(0x200,1,centers[1])
+    finally: send(0x202,0,centers[1])
+    return tr('Жест передан; проверьте результат.', 'Gesture sent; verify result.')
 
 
 def monitor_bounds() -> list[tuple[int,int,int,int]]:
@@ -249,6 +284,8 @@ def panel(server=None, token=None, motion='full'):
     selected_grant = 0
     windows: list[tuple[int,int,str]] = []
     items: list[tuple] = []
+    previous_ids: set[tuple] = set()
+    drag_source: tuple | None = None
     borders: list[tk.Toplevel] = []
     status = tk.StringVar(value=tr('Выберите одно окно', 'Select one window'))
     clock = tk.StringVar()
@@ -381,7 +418,7 @@ def panel(server=None, token=None, motion='full'):
         cancel(); status.set(tr('Пауза', 'Pause') if paused else tr('Готово', 'Ready')); pause_button.configure(text=tr('Продолжить', 'Resume') if paused else tr('Пауза', 'Pause'))
 
     def start(op):
-        nonlocal process, receiver, pending, deadline, plan
+        nonlocal process, receiver, pending, deadline, plan, drag_source
         if paused or process or stopped.is_set() or running_sequence:
             return
         target_worker: Callable[...,object] = worker
@@ -397,7 +434,12 @@ def panel(server=None, token=None, motion='full'):
                 if not messagebox.askyesno(tr('Разрешить действие?', 'Allow this action?'), f'{op} · {title} · PID {windows[i][1]}', parent=root): return
                 if stopped.is_set() or paused: return
                 args.append(title)
-            elif op == 'inspect':
+            elif op in ('inspect','discover','pick-drop'):
+                if op == 'pick-drop':
+                    j = item_box.current()
+                    if j < 0: return
+                    drag_source = items[j]
+                previous_ids.clear(); previous_ids.update(row[0] for row in items)
                 items.clear(); item_box.set(''); item_box.configure(values=[])
             else:
                 j = item_box.current()
@@ -413,7 +455,7 @@ def panel(server=None, token=None, motion='full'):
                     args = [server, token, plan[2], target, op == 'report']; target_worker = propose
                 else:
                     action = 'invoke' if target[1] == 'Button' else 'fill'
-                    if op in ('double-click','right-click','drag','scroll-up','scroll-down'):
+                    if op in ('double-click','right-click','drag','scroll-up','scroll-down','home','end','select-all'):
                         action = op
                         plan = None
                     elif op == 'suggested':
@@ -448,8 +490,10 @@ def panel(server=None, token=None, motion='full'):
             cancel()
             if ok and pending == 'windows':
                 windows[:] = data; window_box.set(''); window_box.configure(values=[f'{w[2]} · {w[1]}' for w in data]); status.set(tr('Выберите окно', 'Select a window'))
-            elif ok and pending == 'inspect':
+            elif ok and pending in ('inspect','discover','pick-drop'):
                 items[:] = data; item_box.configure(values=[f'{i+1}. {v[1]} · {v[2]}' for i,v in enumerate(data)]); status.set(tr('Найдено элементов: ', 'Controls found: ') + str(len(data)))
+                candidates = [(idx,row) for idx,row in enumerate(items) if (pending == 'discover' and row[0] not in previous_ids) or (pending == 'pick-drop' and drag_source and row[:3] != drag_source[:3])]
+                if candidates: pick_target(candidates, pending == 'pick-drop')
             elif ok and pending == 'choose' and running_sequence:
                 if data['tool'] == 'finish':
                     count=len(verified_order); report=data['report']; discard_sequence(); status.set(tr('Проверено: ', 'Verified: ') + f'{count}. {report}')
@@ -486,6 +530,22 @@ def panel(server=None, token=None, motion='full'):
             cancel(); discard_sequence(); status.set(tr('Операция остановлена по тайм-ауту', 'Operation stopped after timeout'))
         root.after(40, tick)
 
+    def pick_target(candidates, dragging):
+        from tkinter import simpledialog
+        nonlocal process, receiver, pending, deadline
+        listing = '\n'.join(f'{index+1}. {row[1]} · {row[2]}' for index,row in candidates)
+        choice = simpledialog.askinteger(tr('Выбор цели','Select target'),listing,parent=root,minvalue=1,maxvalue=len(items))
+        target = next((row for index,row in candidates if index+1 == choice), None)
+        if choice is None or not target or paused or stopped.is_set(): return
+        item_box.current(choice-1); outline(target=target)
+        if dragging and drag_source:
+            window = windows[window_box.current()]
+            if not messagebox.askyesno(tr('Перетащить?', 'Drag?'),f'{window[2]} · {drag_source[2]} → {target[2]}',parent=root): return
+            if paused or stopped.is_set(): return
+            receiver,sender = context.Pipe(duplex=False)
+            process = context.Process(target=worker,args=(sender,'drag-to',[*window[:2],drag_source,target]),daemon=True)
+            pending='drag-to'; deadline=time.monotonic()+12; process.start(); sender.close()
+
     def run_proposal(data):
         nonlocal process, receiver, pending, deadline
         window, target, goal = sequence[selected_grant-1]
@@ -514,6 +574,13 @@ def panel(server=None, token=None, motion='full'):
             messagebox.showinfo(tr('Мониторы','Displays'), '\n'.join(lines),parent=root)
         except OSError as exc: status.set(str(exc))
     menu.add_command(label=tr('Мониторы','Displays'),command=show_monitors)
+    def open_notepad():
+        import subprocess
+        if not stopped.is_set() and not paused and messagebox.askyesno(tr('Открыть Блокнот?', 'Open Notepad?'), 'Windows Notepad',parent=root):
+            if not stopped.is_set():
+                subprocess.Popen([os.path.join(os.environ['SystemRoot'],'System32','notepad.exe')])
+    menu.add_command(label=tr('Запустить Блокнот','Launch Notepad'),command=open_notepad)
+    menu.add_command(label=tr('Найти новые элементы','Discover new controls'),command=partial(start,'discover'))
     for op, label in [('minimize',tr('Свернуть','Minimize')),('maximize',tr('Развернуть','Maximize')),
                       ('restore',tr('Восстановить','Restore')),('close',tr('Запросить закрытие','Request close'))]:
         menu.add_command(label=label,command=partial(start,op))
@@ -525,6 +592,9 @@ def panel(server=None, token=None, motion='full'):
                       ('scroll-down',tr('Прокрутить вниз','Scroll down'))]:
         gesture_menu.add_command(label=label,command=partial(start,op))
     gestures.pack(side='left')
+    gesture_menu.add_command(label=tr('Перетащить к элементу…','Drag to control…'),command=partial(start,'pick-drop'))
+    for op,label in [('home','Home'),('end','End'),('select-all',tr('Выделить весь текст','Select all text'))]:
+        gesture_menu.add_command(label=label,command=partial(start,op))
     item_box.bind('<<ComboboxSelected>>', outline)
     for label, fn in [(tr('Окна', 'Windows'), lambda: start('windows')), (tr('Выполнить', 'Run'), lambda: start('action'))]:
         ttk.Button(bar,text=label,command=fn).pack(side='left')

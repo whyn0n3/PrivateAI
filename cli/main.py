@@ -69,6 +69,10 @@ def main():
     parser.add_argument('--version', action='version', version='PrivateAI '+VERSION)
     parser.add_argument('--server', type=address, default=os.getenv('PRIVATEAI_SERVER', 'http://127.0.0.1:8000'))
     commands = parser.add_subparsers(dest='command', required=True)
+    files = commands.add_parser('files',help=tr('Локальные операции в рабочей области','Local workspace file operations'))
+    files.add_argument('--workspace', required=True, type=Path)
+    files.add_argument('action', choices=['copy','move','delete','mkdir'])
+    files.add_argument('source'); files.add_argument('destination',nargs='?')
     commands.add_parser('licenses', help=tr('Лицензии зависимостей клиента', 'Client dependency notices'))
     login = commands.add_parser('login')
     login.add_argument('name')
@@ -123,6 +127,11 @@ def main():
     args = parser.parse_args()
     service = 'PrivateAI:' + args.server
     try:
+        if args.command == 'files':
+            from cli.workspace_files import operate
+            print(visible(operate(args.workspace,args.action,args.source,args.destination,
+                lambda q: input(visible(q)+tr(' [да/нет] ',' [yes/no] ')).strip().casefold() == tr('да','yes'))))
+            return
         if args.command == 'licenses':
             directory = Path(getattr(sys, '_MEIPASS')) / 'cli' if getattr(sys, 'frozen', False) else Path(__file__).resolve().parents[1] / 'build'
             notices = directory / 'THIRD-PARTY-NOTICES.txt'

@@ -165,10 +165,7 @@ class ProjectDisplay(Protocol):
     def rule(self, title: str, /) -> None: ...
 
 
-def project(client, root: Path, names: list[str], goal: str, *, approve, console: ProjectDisplay, read_only=False,
-            cancelled=lambda: False, trusted=(), saved=None, save=None):
-    if set(trusted) - {'inspect_workspace','run_tests'}:
-        raise ValueError('Недопустимый доверенный инструмент')
+def workspace_root(root: Path) -> Path:
     if '..' in root.parts:
         raise ValueError('Укажите рабочую область без родительских переходов')
     root = root.absolute()
@@ -182,6 +179,16 @@ def project(client, root: Path, names: list[str], goal: str, *, approve, console
                 raise ValueError('Системный каталог запрещён')
     elif any(root.is_relative_to(Path(p)) for p in ('/etc','/usr','/bin','/sbin','/boot','/dev','/proc','/sys','/var/lib','/run')):
         raise ValueError('Системный каталог запрещён')
+    if any(p.is_symlink() or p.is_junction() for p in (root,*root.parents)):
+        raise ValueError('Ссылки и junction запрещены')
+    return root
+
+
+def project(client, root: Path, names: list[str], goal: str, *, approve, console: ProjectDisplay, read_only=False,
+            cancelled=lambda: False, trusted=(), saved=None, save=None):
+    if set(trusted) - {'inspect_workspace','run_tests'}:
+        raise ValueError('Недопустимый доверенный инструмент')
+    root = workspace_root(root)
     paths = [location(root, n) for n in names]
     if len(set(paths)) != len(paths) or not 1 <= len(paths) <= 12:
         raise ValueError('Выберите 1–12 различных файлов')

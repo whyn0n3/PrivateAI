@@ -45,7 +45,8 @@ $t.Add_MouseDown({if($_.Button -eq 'Right'){[IO.File]::AppendAllText($env:PRIVAT
 $t.ContextMenuStrip=New-Object Windows.Forms.ContextMenuStrip
 $b=New-Object Windows.Forms.Button
 $b.Text='Apply'; $b.Top=50; $f.Controls.Add($b)
-$b.Add_Click({[IO.File]::WriteAllText($env:PRIVATEAI_QA_MARKER,$t.Text)})
+$b.Add_Click({[IO.File]::WriteAllText($env:PRIVATEAI_QA_MARKER,$t.Text)
+if (-not $f.Controls.ContainsKey('Later')) { $next=New-Object Windows.Forms.Button; $next.Name='Later'; $next.Text='Later'; $next.Top=95; $f.Controls.Add($next) }})
 [void]$f.ShowDialog()'''
         fixture = subprocess.Popen(['powershell.exe','-NoProfile','-STA','-Command',script],
                                    env={**os.environ,'PRIVATEAI_QA_TITLE':title,'PRIVATEAI_QA_MARKER':str(marker)})
@@ -61,8 +62,11 @@ $b.Add_Click({[IO.File]::WriteAllText($env:PRIVATEAI_QA_MARKER,$t.Text)})
             button = next(item for item in items if item[1:3]==('Button','Apply'))
             call('fill', [*args, entry, 'Проверка UIA'])
             call('invoke', [*args, button, ''])
+            later = next(row for row in call('discover',args) if row[2]=='Later' and row[0] not in {old[0] for old in items})
+            call('drag-to',[*args,entry,later])
             assert marker.read_text('utf-8-sig') == 'Проверка UIA'
             call('keyboard', [*args, entry, 'Второй ввод'])
+            for op in ('home','end','select-all'): call(op,[*args,entry,''])
             call('mouse', [*args, button, ''])
             assert marker.read_text('utf-8-sig') == 'Второй ввод'
             for gesture in ('scroll-up','scroll-down','double-click','drag','right-click'):
