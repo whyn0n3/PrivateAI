@@ -153,9 +153,13 @@ def panel(server=None, token=None):
     operations = 0
     paused = False
     plan = None
+    sequence = []
+    step_number = 0
+    running_sequence = False
     windows, items, borders = [], [], []
     status = tk.StringVar(value='Выберите одно окно')
     clock = tk.StringVar()
+    sequence_status = tk.StringVar(value='Маршрут пуст')
     title = tk.Label(root, text='◈  PRIVATE AI   /   COMPUTER USE', fg='#22d3ee', bg='#111827', font=('Segoe UI', 12, 'bold'))
     title.pack(anchor='w')
     ttk.Label(root, textvariable=clock).pack(fill='x')
@@ -168,6 +172,49 @@ def panel(server=None, token=None):
     ttk.Checkbutton(root, text='Адресные сообщения мыши / клавиатуры', variable=method).pack(anchor='w')
     ttk.Label(root, textvariable=status, wraplength=380).pack(fill='x', pady=5)
     bar = ttk.Frame(root); bar.pack(fill='x')
+
+    def discard_sequence():
+        nonlocal running_sequence, step_number, plan
+        running_sequence = False; step_number = 0; plan = None
+        sequence.clear(); sequence_status.set('Маршрут пуст')
+
+    def add_step():
+        if process or paused or running_sequence: return
+        i, j = window_box.current(), item_box.current()
+        goal = text.get().strip()
+        if i < 0 or j < 0 or not 1 <= len(goal) <= 256:
+            status.set('Выберите окно, элемент и введите задачу шага'); return
+        if len(sequence) >= 12:
+            status.set('Максимум 12 шагов'); return
+        sequence.append((tuple(windows[i]), items[j], goal))
+        sequence_status.set(f'Выбрано шагов: {len(sequence)} · последний: {items[j][2]}')
+
+    def launch_model(verified):
+        nonlocal receiver, process, deadline, pending
+        if not plan or stopped.is_set() or paused: return
+        receiver, sender = context.Pipe(duplex=False)
+        process = context.Process(target=propose, args=(sender,server,token,plan[2],plan[1],verified),daemon=True)
+        pending = 'report' if verified else 'plan'
+        status.set('Проверка результата' if verified else 'Ожидание предложения модели')
+        deadline = time.monotonic()+35; process.start(); sender.close()
+
+    def next_step():
+        nonlocal plan, step_number, running_sequence
+        if not running_sequence or paused or stopped.is_set(): return
+        if step_number == len(sequence):
+            count = len(sequence); discard_sequence(); status.set(f'Маршрут завершён: {count} шагов'); return
+        window, target, goal = sequence[step_number]
+        step_number += 1
+        plan = (window[:2], target, goal)
+        sequence_status.set(f'Шаг {step_number}/{len(sequence)} · {window[2]} · {target[2]}')
+        launch_model(False)
+
+    def run_sequence():
+        nonlocal running_sequence
+        if paused or process or not sequence or running_sequence: return
+        summary = '\n'.join(f'{i}. {w[2]} · {t[1]} {t[2]}: {g}' for i,(w,t,g) in enumerate(sequence,1))
+        if not messagebox.askyesno('Разрешить маршрут?', f'Сервер: {server}\nПередаются тип, имя элемента и задача каждого шага.\n\n{summary}', parent=root): return
+        running_sequence = True; next_step()
 
     def clear_borders():
         while borders:
@@ -213,13 +260,13 @@ def panel(server=None, token=None):
 
     def pause():
         nonlocal paused, plan
-        plan = None
+        discard_sequence()
         paused = not paused
         cancel(); status.set('Пауза' if paused else 'Готово'); pause_button.configure(text='Продолжить' if paused else 'Пауза')
 
     def start(op):
         nonlocal process, receiver, pending, deadline, plan
-        if paused or process:
+        if paused or process or stopped.is_set() or running_sequence:
             return
         target_worker = worker
         if op == 'windows':
@@ -274,26 +321,63 @@ def panel(server=None, token=None):
             elif ok and pending == 'inspect':
                 items[:] = data; item_box.configure(values=[f'{i+1}. {v[1]} · {v[2]}' for i,v in enumerate(data)]); status.set(f'Найдено элементов: {len(data)}')
             elif ok and pending in ('plan', 'report'):
-                if data['tool'] == 'finish': status.set(data['report']); plan = None
+                if running_sequence:
+                    if pending == 'report' and data['tool'] == 'finish':
+                        status.set(data['report']); next_step()
+                    elif data['tool'] == 'finish':
+                        discard_sequence(); status.set('Модель не предложила действие: '+data['report'])
+                    else:
+                        run_proposal(data)
+                elif data['tool'] == 'finish': status.set(data['report']); plan = None
                 elif plan:
                     if data['tool'] == 'fill': text.delete(0,'end'); text.insert(0,data['text'])
                     start('suggested')
             else:
                 operations += int(ok); status.set(str(data)[:200])
-                if ok and plan and pending == 'fill': start('report')
+                if ok and running_sequence:
+                    if pending == 'invoke' and not messagebox.askyesno('Проверка результата', 'Наблюдаемый результат соответствует задаче шага?', parent=root):
+                        discard_sequence(); status.set('Остановлено: эффект кнопки не подтверждён')
+                    else: launch_model(True)
+                elif running_sequence:
+                    discard_sequence(); status.set('Маршрут остановлен: '+str(data)[:150])
+                elif ok and plan and pending == 'fill': start('report')
                 elif ok and plan and pending == 'invoke':
                     if messagebox.askyesno('Проверка результата', 'Целевое окно достигло ожидаемого состояния?', parent=root): start('report')
                     else: plan = None
                 else: plan = None
         elif process and time.monotonic() > deadline:
-            cancel(); status.set('Операция остановлена по тайм-ауту')
+            cancel(); discard_sequence(); status.set('Операция остановлена по тайм-ауту')
         root.after(40, tick)
 
-    window_box.bind('<<ComboboxSelected>>', lambda _: (cancel(), start('inspect')))
+    def run_proposal(data):
+        nonlocal process, receiver, pending, deadline
+        window, target, goal = sequence[step_number-1]
+        op = data['tool']; value = data.get('text','')
+        detail = f'{window[2]} · {target[1]} {target[2]}\nЗадача: {goal}\n{op}: {value}'
+        if not messagebox.askyesno('Разрешить действие?',detail,parent=root):
+            discard_sequence(); status.set('Маршрут отменён'); return
+        if stopped.is_set() or paused or not running_sequence: return
+        receiver, sender = context.Pipe(duplex=False)
+        process = context.Process(target=worker,args=(sender,op,[*window[:2],target,value]),daemon=True)
+        pending = op; deadline = time.monotonic()+12; status.set('Выполняется: '+op)
+        process.start(); sender.close()
+
+    def change_window(_):
+        cancel()
+        if running_sequence: discard_sequence()
+        start('inspect')
+
+    window_box.bind('<<ComboboxSelected>>', change_window)
     item_box.bind('<<ComboboxSelected>>', outline)
     for label, fn in [('Окна', lambda: start('windows')), ('Выполнить', lambda: start('action'))]:
         ttk.Button(bar,text=label,command=fn).pack(side='left')
     if server: ttk.Button(bar,text='Модель',command=lambda: start('plan')).pack(side='left')
     pause_button = ttk.Button(bar,text='Пауза',command=pause); pause_button.pack(side='left')
     ttk.Button(bar,text='Стоп',command=stop).pack(side='left')
+    if server:
+        route_bar = ttk.Frame(root); route_bar.pack(fill='x',pady=4)
+        ttk.Button(route_bar,text='+ Шаг',command=add_step).pack(side='left')
+        ttk.Button(route_bar,text='Запустить маршрут',command=run_sequence).pack(side='left')
+        ttk.Button(route_bar,text='Сброс',command=lambda: (cancel(),discard_sequence())).pack(side='left')
+        ttk.Label(root,textvariable=sequence_status).pack(fill='x')
     root.protocol('WM_DELETE_WINDOW', stop); root.after(0,tick); root.after(20,lambda: start('windows')); root.mainloop()

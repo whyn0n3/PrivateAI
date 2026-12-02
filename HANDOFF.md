@@ -1,4 +1,5 @@
 # Продолжение
+После `58e712f` добавлен многошаговый маршрут `computer --model`; проверка `python -m tests.computer_route` на интерактивном Windows desktop. Черновой PR #1 используется для фактической проверки CI.
 После `1683fad` добавлен `vision` для выбранного скриншота, серверная конфигурация — docs/MODEL_SETUP.md. Реальный мультимодальный ответ и публичный TLS всё ещё требуют стенда. Ветка `feature/controlled-automation`.
 После `b34a37e` подготовлен deploy/ и Android CI. Для Ubuntu с готовым приватным llama.cpp см. docs/SERVER_SETUP.md, перед публикацией — docs/SECURITY_AUDIT.md. `/ready` должен возвращать 503 при отсутствии модели. Локальная проверка EXE с Docker: 33 pytest прошли.
 После `d02fd22`: `code --save-task`, `resume ID`, `--trust run_tests/inspect_workspace`. Для проверки запустить `python -m pytest -q cli/tests/test_checkpoint.py`. Не переносить доверие через перезапуск процесса.
