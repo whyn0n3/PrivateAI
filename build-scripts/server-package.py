@@ -14,9 +14,13 @@ def members() -> list[str]:
                 'deploy/*.yml', 'deploy/Caddyfile', '.dockerignore', 'build-scripts/stage-release.py',
                 'docs/SERVER_SETUP.md', 'docs/FIRST_SERVER.md', 'docs/POSTGRES.md', 'docs/SERVER_ACCEPTANCE.md',
                 'docs/MODEL_SETUP.md', 'docs/MODEL_SELECTION.md', 'docs/SECURITY.md', 'docs/BACKUP_RESTORE.md']
-    paths = subprocess.check_output(['git','ls-tree','-r','--name-only','HEAD'], text=True).splitlines()
+    # Restrict the Git query itself to shipping roots. Never walk a working directory.
+    paths = subprocess.check_output(['git','ls-tree','-r','--name-only','HEAD','--','server','shared','admin','deploy',
+                                     'docs','.dockerignore','build-scripts/stage-release.py'],text=True).splitlines()
     from fnmatch import fnmatchcase
-    return sorted(p for p in paths if not p.startswith('server/tests/') and any(fnmatchcase(p,pat) for pat in patterns))
+    return sorted(p for p in paths if not p.startswith('server/tests/') and not any(
+        part.startswith('.') or part in {'build','dist','__pycache__','node_modules'} for part in Path(p).parts[1:])
+        and any(fnmatchcase(p,pat) for pat in patterns))
 
 
 def package(output: Path) -> None:

@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
-from cli.computer import worker
+from cli.computer import monitor_bounds, worker
 
 
 def call(op, args):
@@ -28,6 +28,8 @@ def call(op, args):
 
 
 def run():
+    displays = monitor_bounds()
+    assert displays and all(r > l and b > t for l,t,r,b in displays)
     title = 'PrivateAI QA ' + uuid4().hex
     with tempfile.TemporaryDirectory() as tmp:
         marker = Path(tmp) / 'result.txt'
@@ -36,6 +38,11 @@ $f=New-Object Windows.Forms.Form
 $f.Text=$env:PRIVATEAI_QA_TITLE
 $t=New-Object Windows.Forms.TextBox
 $t.AccessibleName='Input'; $f.Controls.Add($t)
+$t.Add_MouseMove({[IO.File]::AppendAllText($env:PRIVATEAI_QA_MARKER+'.gestures',"move:$($_.X);")})
+$t.Add_MouseWheel({[IO.File]::AppendAllText($env:PRIVATEAI_QA_MARKER+'.gestures',"wheel:$($_.Delta);")})
+$t.Add_MouseDoubleClick({[IO.File]::AppendAllText($env:PRIVATEAI_QA_MARKER+'.gestures','double;')})
+$t.Add_MouseDown({if($_.Button -eq 'Right'){[IO.File]::AppendAllText($env:PRIVATEAI_QA_MARKER+'.gestures','right;')}})
+$t.ContextMenuStrip=New-Object Windows.Forms.ContextMenuStrip
 $b=New-Object Windows.Forms.Button
 $b.Text='Apply'; $b.Top=50; $f.Controls.Add($b)
 $b.Add_Click({[IO.File]::WriteAllText($env:PRIVATEAI_QA_MARKER,$t.Text)})
@@ -58,6 +65,10 @@ $b.Add_Click({[IO.File]::WriteAllText($env:PRIVATEAI_QA_MARKER,$t.Text)})
             call('keyboard', [*args, entry, 'Второй ввод'])
             call('mouse', [*args, button, ''])
             assert marker.read_text('utf-8-sig') == 'Второй ввод'
+            for gesture in ('scroll-up','scroll-down','double-click','drag','right-click'):
+                call(gesture,[*args,entry,''])
+            recorded = Path(str(marker)+'.gestures').read_text('utf-8-sig')
+            assert all(s in recorded for s in ('wheel:120;', 'wheel:-120;', 'move:', 'double;', 'right;')), recorded
             try: call('close', [*args, title+' stale'])
             except AssertionError: assert user32.IsWindow(hwnd)
             else: raise AssertionError('Accepted stale window title')

@@ -49,6 +49,9 @@ def worker(channel, op, args):
                 else:
                     state = {'restore':0, 'maximize':1, 'minimize':2}[op]
                     pattern.SetWindowVisualState(state)
+                    deadline = time.monotonic() + 2
+                    while pattern.CurrentWindowVisualState != state and time.monotonic() < deadline:
+                        time.sleep(.025)
                     if pattern.CurrentWindowVisualState != state:
                         raise ValueError(tr('Состояние окна не подтверждено','Window state not verified'))
                     payload = tr('Состояние окна подтверждено','Window state verified')
@@ -70,7 +73,7 @@ def worker(channel, op, args):
                     if element.iface_value.CurrentValue != args[3]:
                         raise ValueError(tr('Значение поля не подтверждено', 'Field value was not verified'))
                     payload = tr('Текст подтверждён чтением поля через UIA.', 'Text verified through UIA readback.')
-                elif op in ('mouse', 'keyboard'):
+                elif op in ('mouse', 'keyboard', 'double-click', 'right-click', 'drag', 'scroll-up', 'scroll-down'):
                     payload = native_input(hwnd, pid, element, kind, op, args[3])
                 else:
                     raise ValueError(tr('Действие не соответствует типу элемента', 'Action does not match the control type'))
@@ -93,6 +96,29 @@ def native_input(window, pid, element, kind, op, text):
         result = ctypes.c_size_t()
         if not user32.SendMessageTimeoutW(child, message, key, value, 2, 300, ctypes.byref(result)):
             raise ValueError(tr('Элемент не подтвердил обработку сообщения', 'Control did not acknowledge the message'))
+    if op in ('double-click','right-click','drag','scroll-up','scroll-down'):
+        rect = wintypes.RECT()
+        if not user32.GetClientRect(child, ctypes.byref(rect)) or not (2 <= rect.right < 32768 and 2 <= rect.bottom < 32768):
+            raise ValueError(tr('Некорректные границы элемента','Invalid control bounds'))
+        x, y = rect.right // 2, rect.bottom // 2
+        point = x | (y << 16)
+        if op.startswith('scroll-'):
+            screen = wintypes.POINT(x,y)
+            if not user32.ClientToScreen(child,ctypes.byref(screen)) or not all(-32768 <= n < 32768 for n in (screen.x,screen.y)):
+                raise ValueError(tr('Координаты вне диапазона','Coordinates out of range'))
+            delta = 120 if op == 'scroll-up' else -120
+            send(0x020A,(delta & 65535)<<16,(screen.x & 65535) | ((screen.y & 65535)<<16))
+        elif op == 'right-click':
+            send(0x0204,2,point); send(0x0205,0,point)
+        elif op == 'double-click':
+            send(0x0201,1,point); send(0x0202,0,point); send(0x0203,1,point); send(0x0202,0,point)
+        else:
+            start = (rect.right // 4) | (y << 16)
+            end = (3 * rect.right // 4) | (y << 16)
+            send(0x0201,1,start)
+            try: send(0x0200,1,end)
+            finally: send(0x0202,0,end)
+        return tr('Жест передан; проверьте результат в выбранном окне.', 'Gesture sent; verify the result in the selected window.')
     if op == 'mouse' and kind == 'Button':
         rect = wintypes.RECT()
         if not user32.GetClientRect(child, ctypes.byref(rect)):
@@ -110,6 +136,21 @@ def native_input(window, pid, element, kind, op, text):
             raise ValueError(tr('Введённый текст не подтверждён чтением поля', 'Field readback did not match input'))
         return tr('Клавиатурный ввод подтверждён чтением поля.', 'Keyboard input verified by reading the field.')
     raise ValueError(tr('Требуется кнопка или обычное поле и 1–256 печатных символов', 'Select a button or a regular field and enter 1–256 printable characters'))
+
+
+def monitor_bounds() -> list[tuple[int,int,int,int]]:
+    """Physical virtual-desktop coordinates, including negative monitor origins."""
+    bounds: list[tuple[int,int,int,int]] = []
+    callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HANDLE, wintypes.HDC,
+                                  ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+    @callback
+    def collect(_monitor, _dc, region, _data):
+        rect = region.contents
+        bounds.append((rect.left,rect.top,rect.right,rect.bottom))
+        return True
+    if not ctypes.windll.user32.EnumDisplayMonitors(None,None,collect,0):
+        raise OSError('EnumDisplayMonitors')
+    return bounds
 
 
 def propose(channel, server, token, goal, target, verified):
@@ -294,17 +335,17 @@ def panel(server=None, token=None, motion='full'):
         while borders:
             borders.pop().destroy()
 
-    def outline(_=None):
+    def outline(_=None, *, color='#22d3ee', target=None):
         clear_borders()
         index = item_box.current()
-        if index < 0 or paused:
+        if (index < 0 and target is None) or paused:
             return
-        x, y, r, b = items[index][3]
+        x, y, r, b = (items[index] if target is None else target)[3]
         for left, top, width, height in [(x,y,r-x,2),(x,b-2,r-x,2),(x,y,2,b-y),(r-2,y,2,b-y)]:
             if width <= 0 or height <= 0:
                 continue
             strip = tk.Toplevel(root); strip.overrideredirect(True); strip.attributes('-topmost', True)
-            strip.configure(bg='#22d3ee'); strip.geometry(f'{width}x{height}')
+            strip.configure(bg=color); strip.geometry(f'{width}x{height}')
             strip.update_idletasks()
             handle = user32.GetParent(strip.winfo_id()) or strip.winfo_id()
             user32.SetWindowLongW(handle, -20, user32.GetWindowLongW(handle,-20) | 0x08080020)
@@ -372,7 +413,10 @@ def panel(server=None, token=None, motion='full'):
                     args = [server, token, plan[2], target, op == 'report']; target_worker = propose
                 else:
                     action = 'invoke' if target[1] == 'Button' else 'fill'
-                    if op == 'suggested':
+                    if op in ('double-click','right-click','drag','scroll-up','scroll-down'):
+                        action = op
+                        plan = None
+                    elif op == 'suggested':
                         if not plan or plan[:2] != (tuple(args), target): return
                     else:
                         plan = None
@@ -381,7 +425,7 @@ def panel(server=None, token=None, motion='full'):
                     if action in ('fill', 'keyboard'): detail += tr('\nТекст: ', '\nText: ') + text.get()
                     if not messagebox.askyesno(tr('Разрешить действие?', 'Allow this action?'), detail, parent=root): plan = None; return
                     if paused or stopped.is_set() or not root.winfo_exists(): return
-                    op = action; args.extend([target, text.get()]); clear_borders()
+                    op = action; args.extend([target, text.get()]); outline(color='#a78bfa',target=target)
         pending = op; status.set(tr('Выполняется: ', 'Running: ') + op); deadline = time.monotonic() + 12
         receiver, sender = context.Pipe(duplex=False)
         process_args = (sender, op, args) if target_worker is worker else (sender, *args)
@@ -425,6 +469,8 @@ def panel(server=None, token=None, motion='full'):
                     start('suggested')
             else:
                 operations += int(ok); status.set(str(data)[:200])
+                if ok and pending in ('mouse','invoke','double-click','right-click','drag','scroll-up','scroll-down'):
+                    outline(color='#34d399',target=plan[1] if plan else None)
                 if ok and running_sequence:
                     if pending == 'invoke' and not messagebox.askyesno(tr('Проверка результата', 'Verify result'), tr('Наблюдаемый результат соответствует задаче шага?', 'Does the observed result match the step objective?'), parent=root):
                         discard_sequence(); status.set(tr('Остановлено: эффект кнопки не подтверждён', 'Stopped: button effect was not verified'))
@@ -448,6 +494,7 @@ def panel(server=None, token=None, motion='full'):
         if not messagebox.askyesno(tr('Разрешить действие?', 'Allow this action?'),detail,parent=root):
             discard_sequence(); status.set(tr('Маршрут отменён', 'Sequence cancelled')); return
         if stopped.is_set() or paused or not running_sequence: return
+        outline(color='#a78bfa',target=target)
         receiver, sender = context.Pipe(duplex=False)
         process = context.Process(target=worker,args=(sender,op,[*window[:2],target,value]),daemon=True)
         pending = op; deadline = time.monotonic()+12; status.set(tr('Выполняется: ', 'Running: ')+op)
@@ -461,10 +508,23 @@ def panel(server=None, token=None, motion='full'):
     window_box.bind('<<ComboboxSelected>>', change_window)
     window_menu = ttk.Menubutton(bar,text=tr('Окно','Window'))
     menu = tk.Menu(window_menu,tearoff=False); window_menu.configure(menu=menu)
+    def show_monitors():
+        try:
+            lines = [f'{i}: {r-l} × {b-t} · ({l}, {t})' for i,(l,t,r,b) in enumerate(monitor_bounds(),1)]
+            messagebox.showinfo(tr('Мониторы','Displays'), '\n'.join(lines),parent=root)
+        except OSError as exc: status.set(str(exc))
+    menu.add_command(label=tr('Мониторы','Displays'),command=show_monitors)
     for op, label in [('minimize',tr('Свернуть','Minimize')),('maximize',tr('Развернуть','Maximize')),
                       ('restore',tr('Восстановить','Restore')),('close',tr('Запросить закрытие','Request close'))]:
         menu.add_command(label=label,command=partial(start,op))
     window_menu.pack(side='left')
+    gestures = ttk.Menubutton(bar,text=tr('Жест','Gesture'))
+    gesture_menu = tk.Menu(gestures,tearoff=False); gestures.configure(menu=gesture_menu)
+    for op, label in [('double-click',tr('Двойное нажатие','Double click')),('right-click',tr('Правое нажатие','Right click')),
+                      ('drag',tr('Перетащить внутри элемента','Drag within control')),('scroll-up',tr('Прокрутить вверх','Scroll up')),
+                      ('scroll-down',tr('Прокрутить вниз','Scroll down'))]:
+        gesture_menu.add_command(label=label,command=partial(start,op))
+    gestures.pack(side='left')
     item_box.bind('<<ComboboxSelected>>', outline)
     for label, fn in [(tr('Окна', 'Windows'), lambda: start('windows')), (tr('Выполнить', 'Run'), lambda: start('action'))]:
         ttk.Button(bar,text=label,command=fn).pack(side='left')
