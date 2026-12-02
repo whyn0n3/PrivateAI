@@ -19,6 +19,7 @@ try {
         $info.FileName = $Target
         $info.Arguments = '--version'
         $info.UseShellExecute = $false
+        $info.EnvironmentVariables['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
         $info.RedirectStandardOutput = $true
         $probe = [Diagnostics.Process]::Start($info)
         try {

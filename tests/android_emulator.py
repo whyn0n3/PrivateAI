@@ -1,5 +1,7 @@
 """Run on a dedicated Android test emulator with the debug APK installed."""
 import os
+import hashlib
+import json
 import re
 import secrets
 import socket
@@ -16,7 +18,7 @@ import httpx
 from server.store import database, initialize, passwords
 
 
-def run(serial, vision=False):
+def run(serial, vision=False, update_apk=None, screenshot=None):
     if not re.fullmatch('emulator-[0-9]+', serial):
         raise ValueError('Выберите выделенный тестовый эмулятор')
     def adb(*args):
@@ -61,6 +63,22 @@ def run(serial, vision=False):
 
     with tempfile.TemporaryDirectory() as tmp:
         os.environ.update(PRIVATEAI_DB=str(Path(tmp)/'test.sqlite3'),PRIVATEAI_ENV='development',PRIVATEAI_INFERENCE='mock')
+        if update_apk:
+            root = Path(tmp)/'releases'
+            version = '0.1.1'
+            folder = root/version
+            folder.mkdir(parents=True)
+            apk = folder/'PrivateAI-Android.apk'
+            import shutil
+            shutil.copyfile(update_apk, apk)
+            with apk.open('rb') as source:
+                checksum = hashlib.file_digest(source, 'sha256').hexdigest()
+            artifact = {'size': apk.stat().st_size, 'sha256': checksum}
+            manifest = {'version': version, 'changelog': 'AVD fixture', 'windows': artifact, 'android': artifact}
+            # First serve a wrong digest. The same APK must pass after the manifest is corrected.
+            pointer = root/'current.json'
+            pointer.write_text(json.dumps({**manifest, 'android': {**artifact, 'sha256': '0'*64}}), 'utf8')
+            os.environ['PRIVATEAI_RELEASE_DIR'] = str(root)
         initialize(); secret = secrets.token_hex(12)
         with database() as db:
             db.execute('INSERT INTO users(name,password) VALUES(?,?)', ('demo',passwords.hash(secret)))
@@ -76,6 +94,17 @@ def run(serial, vision=False):
             adb('shell','am','start','-W','-n','ai.privateai.mobile/.ChatActivity')
             fill(0,base); fill(1,'demo'); fill(2,secret); tap(find('Войти'))
             find('Подключено'); tap(find('Модель')); find('privateai-mock'); find('Температура'); tap(find('Готово'))
+            tap(find('Новый'))
+            if update_apk:
+                def download():
+                    tap(find('Модель')); tap(find('Проверить обновление')); find('AVD fixture'); tap(find('Загрузить APK'))
+                download()
+                # A failed download leaves the release dialog open for retry.
+                tap(find('Закрыть')); find('SHA-256 не совпал')
+                pointer.write_text(json.dumps(manifest), 'utf8')
+                download(); find('Установить проверенное обновление?'); tap(find('Отмена'))
+                print('Android update: rejected wrong digest, accepted same-signer newer APK, installation cancelled')
+                tap(find('Новый'))
             fill(0,'AndroidSmoke'); tap(find('Отправить')); find('Ответ сохранён')
             find('[Mock Inference]')
             with httpx.Client(base_url=base,trust_env=False) as client:
@@ -83,7 +112,8 @@ def run(serial, vision=False):
                 client.headers['Authorization'] = 'Bearer ' + token
                 chat = client.get('/api/chats').json()[0]
                 assert client.get('/api/chats/'+chat['id']).json()[-1]['content'].endswith('AndroidSmoke')
-            Path('docs/screenshots/android-chat.png').write_bytes(adb('exec-out','screencap','-p'))
+            if screenshot:
+                Path(screenshot).write_bytes(adb('exec-out','screencap','-p'))
             if vision:
                 from PIL import Image
                 local = Path(tmp)/filename
@@ -123,4 +153,10 @@ def client_history(base,token):
 
 
 if __name__ == '__main__':
-    run(sys.argv[1], '--vision' in sys.argv)
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('serial')
+    parser.add_argument('--vision', action='store_true')
+    parser.add_argument('--update-apk', type=Path, help='Debug APK 0.1.1 signed with the installed debug key')
+    parser.add_argument('--screenshot', type=Path, help='Explicit output path for the chat screenshot')
+    run(**vars(parser.parse_args()))

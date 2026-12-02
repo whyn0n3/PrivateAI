@@ -25,7 +25,8 @@ data class MobileRelease(val version: String, val notes: String, val bytes: Long
 @Suppress("DEPRECATION")
 fun verifiedApk(context: Context, response: Response, release: MobileRelease): File {
     val dir=File(context.cacheDir,"updates").apply { mkdirs() }
-    val tmp=File.createTempFile("privateai-",".partial",dir)
+    // PackageManager parses archives by their .apk extension on some API levels.
+    val tmp=File.createTempFile("privateai-",".apk",dir)
     try {
         require(response.isSuccessful) { "HTTP ${response.code}" }
         val digest=MessageDigest.getInstance("SHA-256"); var written=0L
