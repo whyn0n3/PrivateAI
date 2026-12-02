@@ -43,6 +43,7 @@ def test_two_devices_and_isolation(client):
     body.update(chat_id=chat, stream=True)
     r = client.post('/v1/chat/completions', json=body, headers=second)
     assert r.headers['x-chat-id'] == chat and r.text.endswith('data: [DONE]\n\n')
+    assert float(r.headers['x-queue-wait-ms']) >= 0 and result['queue_wait_ms'] >= 0
     path = '/api/chats/' + chat
     assert client.patch(path,headers=root,json={'title':'чужой'}).status_code == 404
     assert client.patch(path,headers=first,json={'title':'   '}).status_code == 422
@@ -173,6 +174,25 @@ def test_refresh_after_access_expiry_and_revoke(client):
     assert client.post('/api/auth/refresh',json={'refresh_token':pair['refresh_token']}).status_code==401
     client.delete('/api/auth/sessions/'+next(d['id'] for d in devices if not d['current']),headers=headers).raise_for_status()
     assert client.post('/api/auth/refresh',json={'refresh_token':renewed['refresh_token']}).status_code==401
+
+
+def test_role_change_requires_fresh_login(client):
+    password=secrets.token_urlsafe(); hashed=passwords.hash(password)
+    with database() as db:
+        db.executemany('INSERT INTO users(name,password,admin) VALUES(?,?,?)',[('root',hashed,1),('member',hashed,0)])
+    def login(name):
+        return {'Authorization':'Bearer '+client.post('/api/auth/login',json={'name':name,'password':password}).json()['access_token']}
+    root,member=login('root'),login('member')
+    uid=client.get('/api/users/me',headers=member).json()['id']
+    url=f'/api/admin/users/{uid}/role'; data={'role':'admin','confirm_name':'member'}
+    assert client.put(url,headers=member,json=data).status_code==403
+    assert client.put(url,headers=root,json={**data,'confirm_name':'wrong'}).status_code==409
+    client.put(url,headers=root,json=data).raise_for_status()
+    assert client.get('/api/admin/users',headers=member).status_code==401
+    member=login('member'); client.get('/api/admin/users',headers=member).raise_for_status()
+    assert client.put(url,headers=member,json={**data,'role':'user'}).status_code==409
+    client.put(url,headers=root,json={**data,'role':'user'}).raise_for_status()
+    assert client.get('/api/admin/users',headers=login('member')).status_code==403
 
 
 def test_agent_mock_reads_only_selected_documents(client, tmp_path):

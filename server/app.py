@@ -316,14 +316,14 @@ async def complete(data: Completion, request: Request, user: User, token: Token)
 
     slot = app.state.queue.slot(user['id'], request)
     if not data.stream:
-        async with slot:
+        async with slot as waited:
             try:
                 async with aclosing(fragments()) as source:
                     answer = ''.join([part async for part in source])
             except InferenceError as exc:
                 raise HTTPException(502, 'Сбой генерации') from exc
             save(answer)
-            return {**meta, 'object': 'chat.completion', 'chat_id': chat,
+            return {**meta, 'object': 'chat.completion', 'chat_id': chat, 'queue_wait_ms': round(waited*1000,3),
                     'choices': [{'index': 0, 'message': {'role': 'assistant', 'content': answer}, 'finish_reason': 'stop'}]}
 
     def event(delta: dict, finish: str | None = None) -> str:
@@ -350,7 +350,8 @@ async def complete(data: Completion, request: Request, user: User, token: Token)
     # Hold the FIFO slot for the entire ASGI response, including send failures.
     class QueuedStream(StreamingResponse):
         async def __call__(self, scope, receive, send):
-            async with slot:
+            async with slot as waited:
+                self.headers['X-Queue-Wait-Ms'] = f'{waited*1000:.3f}'
                 await super().__call__(scope, receive, send)
 
     return QueuedStream(stream(), media_type='text/event-stream', headers={

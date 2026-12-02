@@ -1,4 +1,5 @@
 import os
+import time
 from pathlib import Path
 
 import httpx
@@ -8,6 +9,20 @@ from rich.console import Console
 from cli.project import apply_file, location, project
 from server.project import mock_turn
 from shared.project import ProjectTurn
+
+
+@pytest.mark.skipif(os.getenv('PRIVATEAI_TEST_DOCKER') != '1', reason='Requires pinned local Docker image')
+def test_cancel_active_container():
+    import subprocess
+    from cli.project import test_snapshot
+    from shared.project import Source
+    source = Source(name='test_slow.py',content='import time, unittest\nclass Slow(unittest.TestCase):\n    def test_wait(self): time.sleep(25)\n')
+    before = set(subprocess.check_output(['docker','ps','-aq','--filter','name=privateai-test-'],text=True).splitlines())
+    start = time.monotonic()
+    with pytest.raises(InterruptedError): test_snapshot([source],cancelled=lambda:time.monotonic()-start>2)
+    assert time.monotonic()-start < 20
+    after = set(subprocess.check_output(['docker','ps','-aq','--filter','name=privateai-test-'],text=True).splitlines())
+    assert not (after-before)
 
 
 @pytest.mark.skipif(os.name != 'nt', reason='Windows shell')

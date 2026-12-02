@@ -73,7 +73,7 @@ def apply_file(root: Path, name: str, original: bytes | None, content: str) -> P
     return backup
 
 
-def test_snapshot(files: list[Source]) -> str:
+def test_snapshot(files: list[Source], cancelled=lambda: False) -> str:
     docker = shutil.which('docker')
     if not docker:
         raise ValueError('Для изолированного запуска требуется Docker')
@@ -102,10 +102,15 @@ def test_snapshot(files: list[Source]) -> str:
         reader = threading.Thread(target=drain, daemon=True)
         reader.start()
         try:
-            try:
-                code = proc.wait(timeout=30)
-            except subprocess.TimeoutExpired as exc:
-                raise ValueError('Тесты остановлены: превышен лимит 30 с') from exc
+            deadline = time.monotonic()+30
+            while True:
+                if cancelled(): raise InterruptedError('Контейнерный тест остановлен пользователем')
+                if time.monotonic() >= deadline: raise ValueError('Тесты остановлены: превышен лимит 30 с')
+                try:
+                    code = proc.wait(timeout=.15)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
         finally:
             if proc.poll() is None:
                 proc.kill()
@@ -167,6 +172,8 @@ def project(client, root: Path, names: list[str], goal: str, *, approve, console
         for key in ('SystemRoot', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData'):
             if os.environ.get(key) and root.is_relative_to(Path(os.environ[key])):
                 raise ValueError('Системный каталог запрещён')
+    elif any(root.is_relative_to(Path(p)) for p in ('/etc','/usr','/bin','/sbin','/boot','/dev','/proc','/sys','/var/lib','/run')):
+        raise ValueError('Системный каталог запрещён')
     paths = [location(root, n) for n in names]
     if len(set(paths)) != len(paths) or not 1 <= len(paths) <= 12:
         raise ValueError('Выберите 1–12 различных файлов')
@@ -212,7 +219,7 @@ def project(client, root: Path, names: list[str], goal: str, *, approve, console
         if isinstance(action, RunTests):
             if 'run_tests' not in trusted and not approve('Запустить unittest в изолированном Docker на копии выбранных файлов?'):
                 return
-            observation = test_snapshot(turn.files)
+            observation = test_snapshot(turn.files,cancelled)
             console.print(observation, markup=False)
             if not approve('Передать показанный результат тестов серверу?'):
                 return

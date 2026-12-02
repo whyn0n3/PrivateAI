@@ -60,6 +60,28 @@ class QueueLimit(BaseModel):
     value: int = Field(ge=1, le=16, strict=True)
 
 
+class RoleChange(BaseModel):
+    role: Literal['admin','user']
+    confirm_name: str = Field(min_length=1,max_length=64)
+
+
+@router.put('/api/admin/users/{user_id}/role')
+def set_role(user_id: int, data: RoleChange, token: Token):
+    with database() as db:
+        db.execute('BEGIN IMMEDIATE')
+        admin = administrator(db,token)
+        row = db.execute('SELECT name,admin,blocked FROM users WHERE id=?',(user_id,)).fetchone()
+        if row is None: raise HTTPException(404)
+        if row['name'] != data.confirm_name or row['blocked'] or admin['id']==user_id:
+            raise HTTPException(409,'Проверьте аккаунт и подтвердите имя другого активного пользователя')
+        target = int(data.role=='admin')
+        if row['admin'] != target:
+            db.execute('UPDATE users SET admin=? WHERE id=?',(target,user_id))
+            db.execute('DELETE FROM sessions WHERE owner=?',(user_id,))
+            db.execute('DELETE FROM api_keys WHERE owner=?',(user_id,))
+    return {'id':user_id,'role':data.role}
+
+
 class DeleteAccount(BaseModel):
     confirm_name: str = Field(min_length=1, max_length=64)
 

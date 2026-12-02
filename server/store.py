@@ -74,11 +74,22 @@ if __name__ == '__main__':
 
     parser = argparse.ArgumentParser(description='Создать локальную учётную запись администратора')
     parser.add_argument('name')
-    name = parser.parse_args().name
+    parser.add_argument('--ensure',action='store_true',help='При наличии активного администратора завершиться без изменений')
+    args = parser.parse_args()
+    name = args.name
+    initialize()
+    with database() as db:
+        if args.ensure and db.execute('SELECT 1 FROM users WHERE admin=1 AND blocked=0').fetchone():
+            print('Администратор уже существует.')
+            raise SystemExit(0)
     secret = getpass('Пароль (12–128 символов): ')
     if not 1 <= len(name) <= 64 or not 12 <= len(secret) <= 128:
         parser.error('Проверьте длину имени и пароля')
-    initialize()
     with database() as db:
+        db.execute('BEGIN IMMEDIATE')
+        if args.ensure and db.execute('SELECT 1 FROM users WHERE admin=1 AND blocked=0').fetchone():
+            raise SystemExit(0)
+        if db.execute('SELECT 1 FROM users WHERE name=?',(name,)).fetchone():
+            parser.error('Имя занято: существующий пароль и роль не изменены')
         db.execute('INSERT INTO users(name,password,admin) VALUES(?,?,1)', (name, passwords.hash(secret)))
     print('Администратор создан.')

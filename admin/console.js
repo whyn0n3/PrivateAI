@@ -88,6 +88,8 @@ async function openAccess(user) {
   selected = user; const dialog=byId('access'); const list=byId('credentials');
   byId('access-title').textContent='Доступ: '+user.name; byId('limit').value=user.queue_limit;
   byId('erase-user').hidden = !user.blocked || ownId === user.id;
+  byId('change-role').hidden = !!user.blocked || ownId === user.id;
+  byId('change-role').textContent = user.admin ? 'Снять роль администратора' : 'Назначить администратором';
   byId('access-note').textContent='Загрузка…'; list.replaceChildren(); if (!dialog.open) dialog.showModal();
   try {
     const rows=await api(`/api/admin/users/${user.id}/access`);
@@ -105,6 +107,15 @@ async function openAccess(user) {
   } catch(error){byId('access-note').textContent=error.message;}
 }
 byId('close-access').onclick=()=>byId('access').close();
+byId('change-role').onclick = async () => {
+  const user = selected;
+  const name = window.prompt(`${byId('change-role').textContent}? Сессии и ключи будут отозваны. Введите имя: ${user.name}`);
+  if (name !== user.name) return;
+  try {
+    await api(`/api/admin/users/${user.id}/role`,'PUT',{role:user.admin?'user':'admin',confirm_name:name});
+    byId('access').close(); await refresh(); notice('Роль изменена · нужен новый вход');
+  } catch (error) { byId('access-note').textContent=error.message; }
+};
 byId('erase-user').onclick = async () => {
   const user = selected;
   const name = window.prompt(`Все диалоги аккаунта будут удалены из действующей базы. Введите имя: ${user.name}`);

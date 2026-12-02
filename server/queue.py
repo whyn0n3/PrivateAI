@@ -1,4 +1,5 @@
 import asyncio
+import time
 from collections import Counter
 from contextlib import asynccontextmanager
 
@@ -23,6 +24,7 @@ class GenerationQueue:
 
     @asynccontextmanager
     async def slot(self, owner: int, request: Request):
+        arrival = time.monotonic()
         limit = self.account_limit(owner) if self.account_limit else self.per_user
         if len(self.pending) >= self.capacity or self.users[owner] >= limit:
             raise HTTPException(429, 'Очередь заполнена')
@@ -44,7 +46,7 @@ class GenerationQueue:
                     self.authorize(request, owner)
                 self.active = owner
                 acquired = True
-            yield
+            yield time.monotonic() - arrival
         except TimeoutError as exc:
             raise HTTPException(504, 'Истекло время ожидания') from exc
         finally:
