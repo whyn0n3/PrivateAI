@@ -1,5 +1,8 @@
 import base64
 import io
+import os
+import subprocess
+import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageOps
@@ -35,3 +38,19 @@ def analyze(client, path, question):
     root.bind('<Escape>', lambda _:root.destroy()); root.mainloop()
     if not accepted: return 'Отменено'
     return client.post('/api/vision/analyze',json={'question':question,'jpeg':base64.b64encode(payload).decode('ascii')}).raise_for_status().json()['answer']
+
+
+def recognize(path: Path) -> str:
+    if os.name != 'nt':
+        raise ValueError('Для локального OCR требуется Windows 10/11')
+    with tempfile.TemporaryDirectory() as directory:
+        image = Path(directory) / 'input.jpg'
+        image.write_bytes(prepare(path))
+        shell = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
+        try:
+            result = subprocess.run([str(shell), '-NoProfile', '-NonInteractive', '-File',
+                                     str(Path(__file__).with_name('ocr.ps1')), '-ImagePath', str(image)],
+                                    capture_output=True, timeout=30, check=True)
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+            raise ValueError('Не удалось распознать текст. Проверьте языковой пакет OCR Windows.') from exc
+        return result.stdout.decode('utf-8-sig').strip()

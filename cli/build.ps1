@@ -9,7 +9,7 @@ try {
         $Matches[1] | Set-Content -Encoding ascii build/release-version.txt
         $versionArgs = @('--add-data', 'build/release-version.txt:shared')
     }
-    & .venv/Scripts/python.exe -m PyInstaller --clean --noconfirm --onefile --paths . --collect-all textual --add-data 'design/tokens/theme.json:design/tokens' --add-data 'cli/replace.ps1:cli' @versionArgs --icon design/icons/privateai.ico --name PrivateAI-Windows-x64 --hidden-import keyring.backends.Windows cli/main.py
+    & .venv/Scripts/python.exe -m PyInstaller --clean --noconfirm --onefile --paths . --collect-all textual --add-data 'design/tokens/theme.json:design/tokens' --add-data 'cli/replace.ps1:cli' --add-data 'cli/ocr.ps1:cli' @versionArgs --icon design/icons/privateai.ico --name PrivateAI-Windows-x64 --hidden-import keyring.backends.Windows cli/main.py
     if ($LASTEXITCODE) { throw 'Ошибка сборки EXE' }
     & ./dist/PrivateAI-Windows-x64.exe --help
     if ($LASTEXITCODE) { throw 'EXE не запускается' }

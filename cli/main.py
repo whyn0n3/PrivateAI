@@ -81,6 +81,7 @@ def main():
     vision = commands.add_parser('vision',help='Анализ выбранного скриншота с локальным предпросмотром')
     vision.add_argument('file',type=Path)
     vision.add_argument('question')
+    commands.add_parser('ocr', help='Распознать текст локально без отправки изображения').add_argument('file', type=Path)
     agent = commands.add_parser('agent', help='Анализ выбранных TXT/Markdown в режиме чтения')
     agent.add_argument('goal')
     agent.add_argument('files', type=Path, nargs='+')
@@ -109,6 +110,10 @@ def main():
     args = parser.parse_args()
     service = 'PrivateAI:' + args.server
     try:
+        if args.command == 'ocr':
+            from cli.vision import recognize
+            print(visible(recognize(args.file)) or 'Текст не найден')
+            return
         if args.command == 'computer':
             from cli.computer import panel
             if args.model:
