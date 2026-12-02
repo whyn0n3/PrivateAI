@@ -101,7 +101,10 @@ def test_snapshot(files: list[Source]) -> str:
         reader = threading.Thread(target=drain, daemon=True)
         reader.start()
         try:
-            code = proc.wait(timeout=30)
+            try:
+                code = proc.wait(timeout=30)
+            except subprocess.TimeoutExpired as exc:
+                raise ValueError('Тесты остановлены: превышен лимит 30 с') from exc
         finally:
             if proc.poll() is None:
                 proc.kill()
@@ -131,7 +134,10 @@ def inspect_workspace(files: list[Source], shell: str) -> str:
             path = location_for_listing(Path(tmp), file.name)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
-        proc = subprocess.run(commands[shell], cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+        try:
+            proc = subprocess.run(commands[shell], cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError('Истекло время ожидания листинга') from exc
         if proc.returncode:
             raise ValueError(f'{shell}: код завершения {proc.returncode}')
         output = proc.stdout.decode('utf-16le' if shell == 'cmd' else 'utf-8-sig').replace(tmp + '\\', '')
@@ -145,7 +151,8 @@ def location_for_listing(root: Path, name: str) -> Path:
     return path
 
 
-def project(client, root: Path, names: list[str], goal: str, *, approve, console: Console, read_only=False):
+def project(client, root: Path, names: list[str], goal: str, *, approve, console: Console, read_only=False,
+            cancelled=lambda: False):
     root = root.absolute()
     if root == Path(root.anchor) or root == Path.home() or not root.is_dir():
         raise ValueError('Выберите конкретный каталог проекта')
@@ -169,7 +176,9 @@ def project(client, root: Path, names: list[str], goal: str, *, approve, console
     seen = set()
     started = time.monotonic()
     for number in range(1, 13):
+        if cancelled(): return
         action = action_parser.validate_python(client.post('/api/agent/project', json=turn.model_dump()).raise_for_status().json())
+        if cancelled(): return
         fingerprint = (action.model_dump_json(), tuple(f.content for f in turn.files))
         if fingerprint in seen:
             raise ValueError('Повтор шага без изменения проекта')

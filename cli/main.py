@@ -74,6 +74,7 @@ def main():
     code.add_argument('files', nargs='+')
     code.add_argument('--workspace', required=True, type=Path)
     code.add_argument('--read-only', action='store_true')
+    code.add_argument('--tui', action='store_true', help='Полноэкранный просмотр шагов, diff и подтверждений')
     commands.add_parser('tui').add_argument('--motion', choices=['full', 'reduced', 'disabled'], default='full')
     ask.add_argument('prompt')
     ask.add_argument('--chat-id')
@@ -111,6 +112,10 @@ def main():
                 raise ValueError('Сначала выполните login')
             client.headers['Authorization'] = 'Bearer ' + token
             if args.command == 'code':
+                if args.tui:
+                    from cli.project_tui import ProjectWorkspace
+                    ProjectWorkspace(client, args.workspace, args.files, args.goal, args.read_only).run()
+                    return
                 from cli.project import project
                 from rich.console import Console
                 project(client, args.workspace, args.files, args.goal, console=Console(), read_only=args.read_only,
