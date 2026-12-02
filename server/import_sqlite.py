@@ -14,6 +14,7 @@ TABLES = {
     'messages': 'id,chat,role,content',
     'api_keys': 'rowid,id,owner,hash,label,expires',
     'refresh_tokens':'session_id,hash,expires',
+    'system_samples':'time,cpu,ram,ram_available,ram_total,disk_free,disk_total',
 }
 
 
@@ -29,7 +30,7 @@ def transfer(source: Path, url: str) -> dict[str, int]:
             if dst.execute(f'SELECT 1 FROM {table} LIMIT 1').fetchone():
                 raise ValueError('Целевая база не пуста: импорт отменён')
         for table, columns in TABLES.items():
-            if table == 'refresh_tokens' and not src.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
+            if table in ('refresh_tokens', 'system_samples') and not src.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
                 counts[table] = 0
                 continue
             names = columns.split(',')

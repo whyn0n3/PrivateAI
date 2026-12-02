@@ -5,7 +5,6 @@ import subprocess
 import threading
 import time
 import os
-from collections import deque
 from pathlib import Path
 
 import psutil
@@ -20,8 +19,6 @@ _lock = threading.Lock()
 _cached = None
 _until = 0.0
 _system_lock = threading.Lock()
-_samples = deque(maxlen=120)
-_last_sample = 0.0
 
 
 def sample_gpu():
@@ -57,16 +54,18 @@ def gpu(token: Token):
 
 @router.get('/api/admin/system')
 def system_samples(token: Token):
-    with database() as db:
+    with _system_lock, database() as db:
         administrator(db, token)
-    global _last_sample
-    with _system_lock:
-        if not _samples or time.monotonic() - _last_sample >= 5:
+        now = int(time.time())
+        last = db.execute('SELECT MAX(time) FROM system_samples').fetchone()[0]
+        if last is None or now - last >= 5:
             volume = Path(os.getenv('PRIVATEAI_DB', 'privateai.sqlite3')).resolve().parent
             disk = shutil.disk_usage(volume)
             ram = psutil.virtual_memory()
-            _samples.append({'time': int(time.time()), 'cpu': psutil.cpu_percent(interval=.1),
-                             'ram': ram.percent, 'ram_available': ram.available, 'ram_total': ram.total,
-                             'disk_free': disk.free, 'disk_total': disk.total})
-            _last_sample = time.monotonic()
-        return {'samples': list(_samples)}
+            db.execute('INSERT INTO system_samples(time,cpu,ram,ram_available,ram_total,disk_free,disk_total) '
+                       'VALUES(?,?,?,?,?,?,?) ON CONFLICT(time) DO NOTHING',
+                       (now, psutil.cpu_percent(interval=.1), ram.percent, ram.available, ram.total,
+                        disk.free, disk.total))
+            db.execute('DELETE FROM system_samples WHERE time < '
+                       '(SELECT time FROM system_samples ORDER BY time DESC LIMIT 1 OFFSET 119)')
+        return {'samples': [dict(row) for row in db.execute('SELECT * FROM system_samples ORDER BY time')]}

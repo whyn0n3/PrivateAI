@@ -26,6 +26,7 @@ def run(url):
             db.execute('INSERT INTO sessions VALUES(?,7,unixepoch()+3600,?,?)',(digest(token),'legacy','Legacy device'))
             db.execute("INSERT INTO chats VALUES('sample',7,'Old')")
             db.execute("INSERT INTO messages VALUES(10,'sample','user','Привет')")
+            db.execute('INSERT INTO system_samples VALUES(1,10,20,30,40,50,60)')
         with connect(url) as db:
             if db.execute("SELECT to_regclass('public.users')").fetchone()[0] is not None:
                 raise RuntimeError('Тест требует пустую временную БД')
@@ -47,6 +48,7 @@ def run(url):
                 assert client.get('/api/status',headers={'Authorization':'Bearer '+pair['access_token']}).status_code==401
                 user=renewed['access_token']
                 auth={'Authorization':'Bearer '+user}
+                assert client.get('/api/admin/system', headers=auth).status_code == 403
                 uid=client.get('/api/users/me',headers=auth).json()['id']; assert uid>7
                 assert client.get('/api/chats/sample',headers=auth).status_code==404
                 key=client.post('/api/keys',headers=auth,json={'label':'job'}).raise_for_status().json()['key']
@@ -57,6 +59,8 @@ def run(url):
                 assert client.get('/api/status',headers=auth).status_code==401
                 assert client.post('/api/auth/refresh',json={'refresh_token':renewed['refresh_token']}).status_code==401
             with TestClient(app) as client:
+                samples = client.get('/api/admin/system', headers={'Authorization':'Bearer '+token}).raise_for_status().json()['samples']
+                assert samples[0]['time'] == 1 and len(samples) == 2
                 assert client.get('/api/chats/sample',headers={'Authorization':'Bearer '+token}).status_code==200
             print('PostgreSQL: Alembic, import, repeat refusal, legacy session, invites, keys, SSE, isolation, block and restart passed')
         finally: os.environ.pop('PRIVATEAI_DATABASE_URL',None)

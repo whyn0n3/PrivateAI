@@ -52,6 +52,9 @@ def initialize() -> None:
         CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, chat TEXT NOT NULL
           REFERENCES chats ON DELETE CASCADE, role TEXT NOT NULL, content TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat,id);
+        CREATE TABLE IF NOT EXISTS system_samples(time INTEGER PRIMARY KEY, cpu REAL NOT NULL,
+          ram REAL NOT NULL, ram_available INTEGER NOT NULL, ram_total INTEGER NOT NULL,
+          disk_free INTEGER NOT NULL, disk_total INTEGER NOT NULL);
         ''')
         db.execute('BEGIN IMMEDIATE')
         if 'blocked' not in {r['name'] for r in db.execute('PRAGMA table_info(users)')}:
