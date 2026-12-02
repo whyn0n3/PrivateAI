@@ -50,6 +50,26 @@ def run():
                         expect(page.get_by_role('button', name='Войти')).to_be_enabled()
                 expect(page.get_by_role('heading', name='Обзор сервера')).to_be_visible()
                 expect(page.locator('#residency')).to_contain_text('тестовый движок')
+                if media := os.getenv('PRIVATEAI_ADMIN_MEDIA'):
+                    from io import BytesIO
+                    from PIL import Image
+                    directory = Path(media); directory.mkdir(parents=True, exist_ok=True)
+                    page.set_viewport_size({'width':960,'height':720})
+                    page.emulate_media(reduced_motion='no-preference')
+                    page.screenshot(path=directory/'admin.png')
+                    for button, dialog, filename in [('open-commands','commands','command-palette'), ('new-account','account-dialog','create-account')]:
+                        # Sample the app's actual CSS animation on its own timeline.
+                        page.evaluate('''([button,id]) => { document.getElementById(button).click();
+                            const animation=document.getElementById(id).getAnimations()[0];
+                            if (!animation) throw Error('Missing dialog animation');
+                            animation.pause(); window.captureAnimation=animation; }''',[button,dialog])
+                        frames = []
+                        for ms in range(0,161,20):
+                            page.evaluate('ms => {window.captureAnimation.currentTime=ms}',ms)
+                            frames.append(Image.open(BytesIO(page.screenshot())).convert('RGB').resize((720,540)))
+                        frames[0].save(directory/(filename+'.gif'),save_all=True,append_images=frames[1:],duration=[100]*8+[1300],loop=0)
+                        page.keyboard.press('Escape')
+                    page.emulate_media(reduced_motion='reduce')
                 page.once('dialog',lambda dialog:dialog.accept()); page.get_by_role('button',name='Приостановить новые генерации').click()
                 page.once('dialog',lambda dialog:dialog.accept()); page.get_by_role('button',name='Возобновить генерации').click()
                 expect(page.get_by_role('button',name='Приостановить новые генерации')).to_be_enabled()

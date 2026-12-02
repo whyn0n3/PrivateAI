@@ -3,7 +3,7 @@ on:
   push:
     tags: ['v[0-9]*']
   pull_request:
-    paths: ['server/**', 'shared/**', 'cli/**', 'tests/**', 'benchmarks/**', 'admin/**', 'android/**', 'design/**', 'deploy/**', 'build-scripts/**', 'docs/**', '*.md', '.dockerignore', '.github/workflows/python.yml']
+    paths: ['server/**', 'shared/**', 'cli/**', 'tests/**', 'benchmarks/**', 'admin/**', 'android/**', 'design/**', 'deploy/**', 'build-scripts/**', 'docs/**', '*.md', 'mypy.ini', '.dockerignore', '.github/workflows/python.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,6 +34,12 @@ jobs:
           port=$(docker port pai-ci-db 5432/tcp | cut -d: -f2)
           PRIVATEAI_TEST_PG_URL="postgresql://postgres:$POSTGRES_PASSWORD@127.0.0.1:$port/postgres" python -m tests.postgres_api
       - run: python -m tests.documentation
+      - run: python build-scripts/server-package.py artifacts/server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PrivateAI-Server
+          path: artifacts/server/
+          retention-days: 5
       - run: python -m pip install pip-audit==2.10.1 && python -m pip_audit -r server/requirements.txt
       - run: node --check admin/console.js
       - run: docker build -f server/Dockerfile -t privateai-ci .
@@ -56,7 +62,7 @@ jobs:
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0"'
       - run: ./android/gradlew -p android :app:assembleDebug :app:assembleRelease
         env:
-          PRIVATEAI_BUILD_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+          PRIVATEAI_BUILD_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.1.0-beta.1' }}
       - name: Exercise release signing with a disposable Android key
         if: github.event_name == 'pull_request'
         shell: bash
@@ -99,7 +105,9 @@ jobs:
       - run: .venv/Scripts/python.exe -m pip install -r server/requirements.txt -r cli/requirements.txt pytest==9.2.0 pyinstaller==6.22.3
       - run: ./cli/build.ps1
         env:
-          PRIVATEAI_BUILD_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+          PRIVATEAI_BUILD_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.1.0-beta.1' }}
+      - run: .venv/Scripts/python.exe -m pip install mypy==1.19.1
+      - run: .venv/Scripts/python.exe -m mypy --config-file mypy.ini
       - run: ./tests/update-windows.ps1
       - run: .venv/Scripts/python.exe -m pytest -q tests/test_cli_http.py
         env:
@@ -120,7 +128,7 @@ jobs:
           fetch-depth: 0
       - name: Require a version tag on the main history
         run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$GITHUB_REF_NAME" == v0.1.0-beta.1 || "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){2}$ ]]
           git merge-base --is-ancestor HEAD origin/main
   sign-android:
     needs: release-gate
@@ -179,12 +187,20 @@ jobs:
         with:
           pattern: signed-*
           path: artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: PrivateAI-Server
+          path: artifacts/server
       - name: Verify both archives and stage a draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd artifacts/signed-windows && sha256sum -c SHA256SUMS)
           (cd artifacts/signed-android && sha256sum -c SHA256SUMS)
-          cat artifacts/{signed-windows,signed-android}/SHA256SUMS > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --notes-file CHANGELOG.md \
-            artifacts/signed-windows/*.exe artifacts/signed-android/*.apk SHA256SUMS
+          (cd artifacts/server && sha256sum -c SHA256SUMS)
+          cat artifacts/{signed-windows,signed-android}/SHA256SUMS > CLIENT-SHA256SUMS
+          cat CLIENT-SHA256SUMS artifacts/server/SHA256SUMS > SHA256SUMS
+          flags=(); notes=CHANGELOG.md
+          if [[ "$GITHUB_REF_NAME" == v0.1.0-beta.1 ]]; then flags+=(--prerelease); notes=docs/releases/v0.1.0-beta.1.md; fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft "${flags[@]}" --notes-file "$notes" \
+            artifacts/signed-windows/*.exe artifacts/signed-android/*.apk artifacts/server/*.tar.gz artifacts/server/*.sh CLIENT-SHA256SUMS SHA256SUMS

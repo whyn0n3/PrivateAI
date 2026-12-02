@@ -1,16 +1,30 @@
+![PrivateAI — свой сервер, терминал и Android](design/logos/banner.svg)
+
 # PrivateAI
-[До аренды](docs/RENTAL_CHECKLIST.md) · [Приёмка RTX A5000](docs/SERVER_ACCEPTANCE.md) · [PostgreSQL, Alembic и миграция](docs/POSTGRES.md)
 
-Предарендный статус по строгому критерию ТЗ: **NOT READY**. Основной серверный путь с PostgreSQL и offline-просмотр Android испытаны без GPU. Непринятые программные требования перечислены в [матрице](docs/COMPLIANCE.md); они не заменены пометкой «нужен GPU».
-[Установка EXE](docs/INSTALL_WINDOWS.md) · [Установка APK](docs/INSTALL_ANDROID.md) · [Первый GPU-сервер](docs/FIRST_SERVER.md) · [Диагностика](docs/TROUBLESHOOTING.md)
-[Таблица соответствия всем 36 разделам ТЗ и незавершённые критерии](docs/COMPLIANCE.md).
-Для выделенного GPU-хоста подготовлен [установщик Ubuntu](docs/SERVER_SETUP.md); применение на арендованной A5000 ещё предстоит проверить. [Черновой PR и проверки GitHub Actions](https://github.com/whyn0n3/PrivateAI/pull/1).
+PrivateAI соединяет Windows-терминал и Android с вашим сервером `llama.cpp`. Один аккаунт видит свои диалоги на обоих устройствах. Доступ к рабочему столу и файлам подтверждается на компьютере: сервер не может запустить локальный инструмент сам.
 
-**Новые клиенты:** [Android APK и подключение](docs/ANDROID_BUILD.md) · [редактирование проектов и тесты](docs/AGENT_GUIDE.md) · [локальная панель Computer Use](docs/COMPUTER_USE.md). [Снимок Android-чата на эмуляторе](docs/screenshots/android-chat.png).
+**Кандидат `v0.1.0-beta.1`** · [Что входит в поставку](docs/releases/v0.1.0-beta.1.md) · [Сборки PR №1](https://github.com/whyn0n3/PrivateAI/pull/1/checks) · [Матрица готовности](docs/COMPLIANCE.md). Испытания целевой модели на A5000 ещё не выполнены.
 
-<img src="design/logos/privateai.svg" width="64" alt="Знак PrivateAI">
+| Хочу… | С чего начать |
+|---|---|
+| Подключиться к существующему серверу | [Первый диалог](docs/USER_GUIDE.md) · [Windows EXE](docs/INSTALL_WINDOWS.md) · [Android APK](docs/INSTALL_ANDROID.md) |
+| Работать с проектом или приложением | [Команды TUI](docs/CLI_SETUP.md) · [Агент и восстановление](docs/AGENT_GUIDE.md) · [Computer Use и разрешения](docs/COMPUTER_USE.md) |
+| Развернуть свой сервер | [До аренды](docs/RENTAL_CHECKLIST.md) · [Первый запуск](docs/FIRST_SERVER.md) · [Сеть и TLS](docs/NETWORK_SETUP.md) · [Приёмка GPU](docs/SERVER_ACCEPTANCE.md) |
+| Обслуживать установку | [Консоль](docs/ADMIN_GUIDE.md) · [База и восстановление](docs/POSTGRES.md) · [Диагностика](docs/TROUBLESHOOTING.md) |
+| Проверить код и сборку | [Разработка](docs/DEVELOPMENT.md) · [API](docs/API.md) · [Лицензии](docs/DEPENDENCIES.md) · [Процедура выпуска](docs/RELEASE.md) |
 
-Многопользовательский чат для собственного сервера. В текущем срезе работают терминальный клиент Windows, потоковый API, приглашения и персональная история. Для разработки не нужны GPU или коммерческий API: ответ тестового движка явно помечен `[Mock Inference]`.
+### Клиенты в работе
+<img src="docs/screenshots/android-chat.png" height="300" alt="Чат на эмуляторе Android с тестовым ответом"> <img src="docs/screenshots/computer-panel.png" width="440" alt="Реальная панель разрешений Windows на тестовой форме">
+
+<details><summary>Анимации веб-консоли — открыть демонстрации</summary>
+
+Кадры сняты в Edge на локальном тестовом API. Первая запись показывает открытие палитры с клавиатуры, вторая — диалог создания аккаунта. Записи замедлены, чтобы был виден переход.
+
+![Открытие палитры команд](docs/screenshots/command-palette.gif)
+![Открытие формы создания аккаунта](docs/screenshots/create-account.gif)
+
+</details>
 
 ## Локальный запуск в Windows PowerShell
 Из `C:\Projects\PrivateAI` (первую команду пропустите, если `.venv` уже существует):
