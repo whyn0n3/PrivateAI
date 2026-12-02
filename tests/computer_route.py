@@ -57,6 +57,7 @@ $b.Add_Click({[IO.File]::WriteAllText($env:QA_MARKER,[IO.File]::ReadAllText($env
                 windows, elements = [w for w in all_widgets if isinstance(w,ttk.Combobox)]
                 buttons = {w.cget('text'):w for w in all_widgets if isinstance(w,ttk.Button)}
                 if stage == 0:
+                    if not windows.winfo_viewable(): buttons['Управление'].invoke()
                     for i,label in enumerate(windows.cget('values')):
                         if (title+' second' if multi_window else title) in label:
                             windows.current(i); windows.event_generate('<<ComboboxSelected>>'); stage=1; break
@@ -87,7 +88,10 @@ $b.Add_Click({[IO.File]::WriteAllText($env:QA_MARKER,[IO.File]::ReadAllText($env
                         from PIL import ImageGrab
                         root.update_idletasks()
                         image = ImageGrab.grab(window=root.winfo_id())
-                        image.save('docs/screenshots/computer-panel.png')
+                        image.save('docs/screenshots/redesign/computer-center.png')
+                        buttons['Свернуть'].invoke(); root.update_idletasks()
+                        assert not windows.winfo_viewable() and buttons['Стоп'].winfo_viewable()
+                        ImageGrab.grab(window=root.winfo_id()).save('docs/screenshots/redesign/computer-after.png')
                     stage=3; buttons['Стоп'].invoke(); return
                 root.after(100,drive)
             except Exception as exc:

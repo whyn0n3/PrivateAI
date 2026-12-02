@@ -227,18 +227,18 @@ def panel(server=None, token=None, motion='full'):
     user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
     root = tk.Tk()
     root.title('PrivateAI · Computer Use')
-    root.configure(bg='#111827', padx=14, pady=12)
+    root.configure(bg='#14161c', padx=16, pady=12)
     root.attributes('-topmost', True)
     root.resizable(False, False)
     style = ttk.Style(root)
     style.theme_use('clam')
-    style.configure('.',background='#111827',foreground='#f8fafc',font=('Segoe UI',10))
-    style.configure('TButton',padding=(9,6),background='#253249',borderwidth=0)
-    style.map('TButton',background=[('active','#493684')])
-    style.configure('TEntry',fieldbackground='#1a2232',foreground='#f8fafc',padding=5)
-    style.map('TCombobox',fieldbackground=[('readonly','#1a2232')],foreground=[('readonly','#f8fafc')])
+    style.configure('.',background='#14161c',foreground='#f1f1f4',font=('Segoe UI',10))
+    style.configure('TButton',padding=(10,7),background='#292c35',borderwidth=0)
+    style.map('TButton',background=[('active','#51476b')])
+    style.configure('TEntry',fieldbackground='#1b1d25',foreground='#f1f1f4',padding=5)
+    style.map('TCombobox',fieldbackground=[('readonly','#1b1d25')],foreground=[('readonly','#f1f1f4')])
     style.configure('Danger.TButton',background='#82243a',foreground='white')
-    style.configure('Activity.Horizontal.TProgressbar',troughcolor='#1a2232',background='#22d3ee',borderwidth=0,thickness=4)
+    style.configure('Activity.Horizontal.TProgressbar',troughcolor='#292c35',background='#a99af8',borderwidth=0,thickness=3)
     root.option_add('*TCombobox*Listbox.background','#1a2232')
     root.option_add('*TCombobox*Listbox.foreground','#f8fafc')
     if motion != 'disabled':
@@ -290,21 +290,23 @@ def panel(server=None, token=None, motion='full'):
     status = tk.StringVar(value=tr('Выберите одно окно', 'Select one window'))
     clock = tk.StringVar()
     sequence_status = tk.StringVar(value=tr('Маршрут пуст', 'No steps selected'))
-    title = tk.Label(root, text='◈  PRIVATE AI   /   COMPUTER USE', fg='#22d3ee', bg='#111827', font=('Segoe UI', 12, 'bold'))
+    title = tk.Label(root, text='◈  PrivateAI    /    Computer Use', fg='#a99af8', bg='#14161c', font=('Segoe UI', 12, 'bold'))
     title.pack(anchor='w')
     progress = ttk.Progressbar(root,style='Activity.Horizontal.TProgressbar',mode='indeterminate',length=340)
     progress.pack(fill='x',pady=(4,8))
     was_active = False
     ttk.Label(root, textvariable=clock).pack(fill='x')
-    window_box = ttk.Combobox(root, state='readonly', width=48)
-    item_box = ttk.Combobox(root, state='readonly', width=48)
+    ttk.Label(root, textvariable=status, wraplength=360).pack(fill='x', pady=5)
+    controls = ttk.Frame(root); controls.pack(fill='x',pady=(6,0))
+    center = ttk.Frame(root)
+    window_box = ttk.Combobox(center, state='readonly', width=48)
+    item_box = ttk.Combobox(center, state='readonly', width=48)
     window_box.pack(fill='x', pady=4); item_box.pack(fill='x', pady=4)
-    text = ttk.Entry(root)
+    text = ttk.Entry(center)
     text.pack(fill='x')
     method = tk.BooleanVar(value=False)
-    ttk.Checkbutton(root, text=tr('Адресные сообщения мыши / клавиатуры', 'Targeted mouse / keyboard messages'), variable=method).pack(anchor='w')
-    ttk.Label(root, textvariable=status, wraplength=380).pack(fill='x', pady=5)
-    bar = ttk.Frame(root); bar.pack(fill='x')
+    ttk.Checkbutton(center, text=tr('Адресные сообщения мыши / клавиатуры', 'Targeted mouse / keyboard messages'), variable=method).pack(anchor='w')
+    bar = ttk.Frame(center); bar.pack(fill='x')
 
     def discard_sequence():
         nonlocal running_sequence, step_number, plan, objective
@@ -372,7 +374,7 @@ def panel(server=None, token=None, motion='full'):
         while borders:
             borders.pop().destroy()
 
-    def outline(_=None, *, color='#22d3ee', target=None):
+    def outline(_=None, *, color='#a99af8', target=None):
         clear_borders()
         index = item_box.current()
         if (index < 0 and target is None) or paused:
@@ -599,13 +601,19 @@ def panel(server=None, token=None, motion='full'):
     for label, fn in [(tr('Окна', 'Windows'), lambda: start('windows')), (tr('Выполнить', 'Run'), lambda: start('action'))]:
         ttk.Button(bar,text=label,command=fn).pack(side='left')
     if server: ttk.Button(bar,text=tr('Модель', 'Model'),command=lambda: start('plan')).pack(side='left')
-    pause_button = ttk.Button(bar,text=tr('Пауза', 'Pause'),command=pause); pause_button.pack(side='left')
-    ttk.Button(bar,text=tr('Стоп', 'Stop'),style='Danger.TButton',command=stop).pack(side='left')
+    def toggle_center():
+        if center.winfo_manager():
+            center.pack_forget(); expand.configure(text=tr('Управление','Controls')); expand.focus_set()
+        else:
+            center.pack(fill='x',pady=(12,0)); expand.configure(text=tr('Свернуть','Compact')); window_box.focus_set()
+    expand = ttk.Button(controls,text=tr('Управление','Controls'),command=toggle_center); expand.pack(side='left')
+    pause_button = ttk.Button(controls,text=tr('Пауза', 'Pause'),command=pause); pause_button.pack(side='left',padx=5)
+    ttk.Button(controls,text=tr('Стоп', 'Stop'),style='Danger.TButton',command=stop).pack(side='right')
     if server:
-        route_bar = ttk.Frame(root); route_bar.pack(fill='x',pady=4)
+        route_bar = ttk.Frame(center); route_bar.pack(fill='x',pady=4)
         ttk.Button(route_bar,text=tr('+ Шаг', 'Add step'),command=add_step).pack(side='left')
         ttk.Button(route_bar,text=tr('Запустить маршрут', 'Run sequence'),command=run_sequence).pack(side='left')
         ttk.Button(route_bar,text=tr('По цели', 'By goal'),command=lambda: run_sequence(True)).pack(side='left')
         ttk.Button(route_bar,text=tr('Сброс', 'Reset'),command=lambda: (cancel(),discard_sequence())).pack(side='left')
-        ttk.Label(root,textvariable=sequence_status).pack(fill='x')
+        ttk.Label(center,textvariable=sequence_status).pack(fill='x')
     root.protocol('WM_DELETE_WINDOW', stop); root.after(0,tick); root.after(20,lambda: start('windows')); root.mainloop()
