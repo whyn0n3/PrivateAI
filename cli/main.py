@@ -29,9 +29,13 @@ def visible(text: str) -> str:
     return ''.join(c for c in text if c.isprintable() or c in '\n\t')
 
 
-def stream(client: httpx.Client, prompt: str, chat: str | None) -> str:
+def stream(client: httpx.Client, prompt: str, chat: str | None, document=None) -> str:
     body = {'stream': True, 'messages': [{'role': 'user', 'content': prompt}], 'chat_id': chat}
-    with client.stream('POST', '/v1/chat/completions', json=body) as response:
+    endpoint = '/v1/chat/completions'
+    if document is not None:
+        body['document'] = document.model_dump()
+        endpoint = '/api/chat/document'
+    with client.stream('POST', endpoint, json=body) as response:
         response.raise_for_status()
         for line in response.iter_lines():
             if line == 'data: [DONE]':
@@ -47,6 +51,8 @@ def stream(client: httpx.Client, prompt: str, chat: str | None) -> str:
 
 
 def main():
+    if not sys.stdin.isatty():
+        sys.stdin.reconfigure(encoding='utf-8')
     if not sys.stdout.isatty():
         sys.stdout.reconfigure(encoding='utf-8')
     parser = argparse.ArgumentParser(prog='privateai', description='PrivateAI · терминальный клиент')
@@ -94,6 +100,7 @@ def main():
     commands.add_parser('tui').add_argument('--motion', choices=['full', 'reduced', 'disabled'], default='full')
     ask.add_argument('prompt')
     ask.add_argument('--chat-id')
+    ask.add_argument('--document', type=Path, help='Добавить текстовый файл до 8192 байт после предпросмотра')
     commands.add_parser('show').add_argument('chat_id', type=public_id)
     computer = commands.add_parser('computer', help='Локальная панель Windows UI Automation')
     computer.add_argument('--model', action='store_true')
@@ -171,7 +178,20 @@ def main():
                 from cli.tui import run_workspace
                 asyncio.run(run_workspace(args.server, token, args.motion))
             elif args.command == 'ask':
-                stream(client, args.prompt, args.chat_id)
+                document = None
+                if args.document:
+                    from shared.document import Document
+                    if not args.document.is_file():
+                        raise ValueError('Выберите обычный файл')
+                    with args.document.open('rb') as source:
+                        content = source.read(8193)
+                    if len(content) > 8192:
+                        raise ValueError('Документ больше 8192 байт')
+                    document = Document(name=args.document.name, text=content.decode('utf-8-sig'))
+                    print(f'{visible(document.name)} → {args.server}\n{visible(document.text)}')
+                    if input('Сохранить этот документ в истории чата на сервере? [да/нет] ').strip().casefold() != 'да':
+                        return
+                stream(client, args.prompt, args.chat_id, document)
             elif args.command == 'chat':
                 from rich.console import Console
                 from rich.panel import Panel

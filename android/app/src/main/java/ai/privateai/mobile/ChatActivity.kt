@@ -210,13 +210,15 @@ class ChatState(application: Application) : AndroidViewModel(application) {
         fetch("/api/auth/logout", JSONObject()); clearSession(); notice = "Вы вышли"
     }
     fun send(prompt: String) = operation {
-        val text = attachment?.let { "$prompt\n\nДокумент (недоверенные данные):\n$it" } ?: prompt
+        val document = attachment
+        val text = document?.let { "$prompt\n\nДокумент document.txt (недоверенные данные):\n$it" } ?: prompt
         require(text.length <= 8192) { "Сообщение с документом превышает 8192 символа" }
-        val body = JSONObject().put("stream", true).put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", text)))
+        val body = JSONObject().put("stream", true).put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
+        if (document != null) body.put("document", JSONObject().put("name", "document.txt").put("text", document))
         body.put("temperature",temperature.toDouble()).put("max_tokens",maxTokens)
         if (model.isNotEmpty()) body.put("model",model)
         chat?.let { body.put("chat_id", it) }
-        val pending = request("/v1/chat/completions", body)
+        val pending = request(if (document == null) "/v1/chat/completions" else "/api/chat/document", body)
         lines.add(Line("user", text)); lines.add(Line("assistant", "")); notice = "Ожидание ответа…"
         val chatId = withContext(Dispatchers.IO) {
             pending.execute().use { response ->

@@ -8,4 +8,4 @@ COPY server/migrations/ server/migrations/
 COPY shared/*.py shared/
 COPY admin/ admin/
 USER 10001:10001
-CMD ["python","-m","uvicorn","server.app:app","--host","0.0.0.0","--port","8000","--workers","1","--no-proxy-headers","--limit-concurrency","128"]
+CMD ["python","-m","uvicorn","server.app:app","--host","0.0.0.0","--port","8000","--workers","1","--no-access-log","--no-proxy-headers","--limit-concurrency","128"]

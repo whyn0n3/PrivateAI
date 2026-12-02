@@ -62,6 +62,15 @@ def test_cli_over_loopback(tmp_path, monkeypatch):
             key_id = json.loads(cli('keys').stdout)[0]['id']
             cli('revoke-key', key_id)
             assert cli('status', credential=key, check=False).returncode != 0
+            document = tmp_path / 'sample.md'
+            document.write_text('fixture-text', encoding='utf8')
+            result = subprocess.run([*command, '--server', base, 'ask', 'read', '--document', str(document)],
+                                    input='да\n'.encode(), capture_output=True, check=True, timeout=30,
+                                    env={**os.environ, 'PRIVATEAI_TOKEN': token, 'PYTHONIOENCODING': 'utf8'})
+            assert b'[Mock Inference]' in result.stdout and result.stdout.count(b'fixture-text') == 2
+            invalid = {'document': {'name': '../sample.md', 'text': 'fixture'},
+                       'messages': [{'role': 'user', 'content': 'read'}]}
+            assert client.post('/api/chat/document', json=invalid, headers={'Authorization': 'Bearer ' + token}).status_code == 422
     finally:
         server.terminate()
         server.wait(timeout=10)

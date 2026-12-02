@@ -26,7 +26,9 @@ from .computer import router as computer_router
 from .vision import router as vision_router
 from .releases import router as releases_router
 from .monitoring import router as monitoring_router
+from .request_log import FailureLog, router as errors_router
 from .body_limit import BodyLimit
+from shared.document import Document
 from .inference import ContextTooLong, Inference, InferenceError
 from .store import database, digest, initialize, new_token, passwords
 
@@ -63,6 +65,10 @@ class Completion(BaseModel):
     chat_id: str | None = Field(default=None, max_length=64)
 
 
+class DocumentCompletion(Completion):
+    document: Document
+
+
 class ChatTitle(BaseModel):
     title: str = Field(min_length=1, max_length=80)
 
@@ -79,6 +85,7 @@ async def lifespan(app: FastAPI):
             return row[0]
     app.state.queue = GenerationQueue(account_limit=account_limit, authorize=authorize_generation)
     app.state.attempts = deque()
+    app.state.failures = deque(maxlen=100)
     app.state.password_slots = asyncio.Semaphore(2)
     app.state.dummy_hash = passwords.hash(new_token())
     try:
@@ -90,6 +97,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title='PrivateAI', version='0.1.0', lifespan=lifespan)
 app.add_middleware(BodyLimit)
+app.add_middleware(FailureLog)
+app.include_router(errors_router)
 app.include_router(router)
 app.include_router(agent_router)
 app.include_router(project_router)
@@ -365,3 +374,13 @@ async def complete(data: Completion, request: Request, user: User, token: Token)
 
     return QueuedStream(iter(()), media_type='text/event-stream', headers={
         'X-Chat-ID': chat, 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
+
+
+@app.post('/api/chat/document')
+async def chat_document(data: DocumentCompletion, request: Request, user: User, token: Token):
+    last = data.messages[-1]
+    combined = data.document.message(last.content)
+    if last.role != 'user' or len(combined) > 8192:
+        raise HTTPException(422, 'Вопрос с документом должен помещаться в одно сообщение пользователя')
+    data.messages[-1] = Message(role='user', content=combined)
+    return await complete(data, request, user, token)

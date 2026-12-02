@@ -9,12 +9,22 @@ from pathlib import Path
 
 import psutil
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from .access import Token, administrator
 from .store import database
 
 router = APIRouter()
+
+
+@router.get('/api/admin/model')
+async def model_state(request: Request, token: Token):
+    with database() as db:
+        administrator(db, token)
+    engine = request.app.state.engine
+    return {'model': engine.model, 'residency': await engine.residency()}
+
+
 _lock = threading.Lock()
 _cached = None
 _until = 0.0

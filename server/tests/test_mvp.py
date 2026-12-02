@@ -67,6 +67,22 @@ def test_mock_rejected_in_production(monkeypatch):
         pass
 
 
+def test_error_log_redacts_paths_and_payloads(client):
+    password = secrets.token_urlsafe()
+    with database() as db:
+        db.execute('INSERT INTO users(name,password,admin) VALUES(?,?,1)', ('root', passwords.hash(password)))
+    secret = secrets.token_hex(20)
+    assert client.get('/api/admin/errors').status_code == 401
+    assert client.get('/' + secret).status_code == 404
+    assert client.post('/api/auth/login', json={'password': secret}).status_code == 422
+    auth = client.post('/api/auth/login', json={'name': 'root', 'password': password}).json()
+    client.headers['Authorization'] = 'Bearer ' + auth['access_token']
+    assert client.get('/api/chats/' + secret + '?token=' + secret).status_code == 404
+    result = client.get('/api/admin/errors').raise_for_status()
+    assert secret not in result.text and auth['access_token'] not in result.text
+    assert result.json()['errors'][0]['route'] == '/api/chats/{chat}'
+
+
 def test_chat_token_budget_before_sse(client, monkeypatch):
     import httpx
     import json

@@ -15,4 +15,4 @@ services:
       LLAMA_ARG_FLASH_ATTN: ${PRIVATEAI_FLASH_ATTN:-auto}
       LLAMA_ARG_CACHE_TYPE_K: ${PRIVATEAI_KV_K:-f16}
       LLAMA_ARG_CACHE_TYPE_V: ${PRIVATEAI_KV_V:-f16}
-    command: ['--alias','chat','--host','0.0.0.0','--port','8080','-np','1','--jinja']
+    command: ['--alias','chat','--host','0.0.0.0','--port','8080','-np','1','--jinja','--sleep-idle-seconds','${PRIVATEAI_IDLE_SECONDS:--1}']

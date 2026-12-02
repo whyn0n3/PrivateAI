@@ -48,6 +48,9 @@ def run():
                     if name == 'demo-user':
                         expect(page.get_by_role('status').last).to_contain_text('Требуются права')
                 expect(page.get_by_role('heading', name='Обзор сервера')).to_be_visible()
+                expect(page.locator('#residency')).to_contain_text('тестовый движок')
+                page.get_by_text('Ошибки HTTP', exact=True).press('Enter')
+                expect(page.locator('#errors')).to_contain_text('HTTP 403')
                 page.get_by_text('Процессор, память и диск').click()
                 expect(page.locator('#system')).to_contain_text('ГиБ')
                 expect(page.locator('#point')).to_contain_text('CPU')

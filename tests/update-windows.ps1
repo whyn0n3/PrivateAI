@@ -11,7 +11,8 @@ $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=PrivateAI CI $([guid]::NewGuid())" -CertStoreLocation Cert:\CurrentUser\My
 try {
     $pub = Export-Certificate -Cert $cert -FilePath (Join-Path $dir 'fixture.cer')
-    Import-Certificate -FilePath $pub.FullName -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
+    # CurrentUser\Root can open an interactive trust prompt. Hosted runners are disposable administrators.
+    Import-Certificate -FilePath $pub.FullName -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
     foreach ($fixture in @(@($old,'0.1.0'), @($new,'0.1.1'))) {
         $src = Join-Path $dir 'fixture.cs'
         "class Fixture { static void Main() { System.Console.WriteLine(`"PrivateAI $($fixture[1])`"); } }" | Set-Content $src -Encoding ascii
@@ -34,7 +35,7 @@ try {
         } elseif ($result -ne 0 -or (Get-FileHash $target).Hash -ne $hash) { throw 'Install failed' }
     }
 } finally {
-    Remove-Item "Cert:\CurrentUser\Root\$($cert.Thumbprint)" -ErrorAction SilentlyContinue
+    Remove-Item "Cert:\LocalMachine\Root\$($cert.Thumbprint)" -ErrorAction SilentlyContinue
     Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey
     Remove-Item -LiteralPath $dir.FullName -Recurse -Force
 }

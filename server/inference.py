@@ -45,6 +45,19 @@ class Inference:
         except (httpx.HTTPError, ValueError, TypeError, KeyError):
             return False
 
+    async def residency(self) -> str:
+        if self.client is None:
+            return 'mock'
+        try:
+            response = await self.client.get('/props', timeout=3)
+            response.raise_for_status()
+            sleeping = response.json()['is_sleeping']
+            if type(sleeping) is bool:
+                return 'sleeping' if sleeping else 'loaded'
+        except (httpx.HTTPError, TypeError, KeyError, ValueError):
+            pass
+        return 'unknown'
+
     async def fit_chat(self, messages: list[dict], max_tokens: int, continuation: bool) -> list[dict]:
         if self.client is None:
             return messages
@@ -59,7 +72,8 @@ class Inference:
                 starts.pop(0)
         # At most 32 input messages; usually the first candidate already fits.
         try:
-            async with asyncio.timeout(15):
+            # Token counting can be the first task to wake an idle GGUF.
+            async with asyncio.timeout(120):
                 for start in starts:
                     candidate = messages[:prefix] + messages[start:]
                     response = await self.client.post('/v1/chat/completions/input_tokens',

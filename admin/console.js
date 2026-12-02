@@ -38,7 +38,17 @@ function render() {
 async function refresh() {
   notice('Загрузка…');
   try {
-    const [users, status, hardware, system] = await Promise.all([api('/api/admin/users'), api('/api/status'), api('/api/admin/gpu'), api('/api/admin/system')]);
+    const [users, status, hardware, system, failures, model] = await Promise.all([api('/api/admin/users'), api('/api/status'), api('/api/admin/gpu'), api('/api/admin/system'), api('/api/admin/errors'), api('/api/admin/model')]);
+    const states = {mock:'тестовый движок', loaded:'загружена', sleeping:'выгружена до следующего запроса', unknown:'нет измерения'};
+    byId('residency').textContent = `${model.model} · ${states[model.residency] || states.unknown}`;
+    const list = byId('errors');
+    list.replaceChildren();
+    for (const entry of failures.errors) {
+      const item = document.createElement('li');
+      item.textContent = `${new Date(entry.time*1000).toLocaleTimeString()} · HTTP ${entry.status} · ${entry.route} · ${entry.elapsed_ms} мс`;
+      list.append(item);
+    }
+    if (!list.children.length) list.textContent = 'Ошибок не зарегистрировано.';
     drawTelemetry(system.samples);
     byId('gpu').textContent = hardware.available ? hardware.gpus.map(g =>
       `${g.name} · ${g.temperature_c ?? '—'} °C · загрузка ${g.utilization_pct ?? '—'} % · VRAM ${g.memory_used_mib ?? '—'} / ${g.memory_total_mib ?? '—'} МиБ`).join(' | ') : 'Телеметрия NVIDIA недоступна';
@@ -47,6 +57,8 @@ async function refresh() {
     notice('Данные обновлены');
   } catch (error) {
     accounts = []; render();
+    byId('errors').replaceChildren();
+    byId('residency').textContent = 'Состояние модели неизвестно';
     drawTelemetry([]);
     byId('gpu').textContent = 'Нет измерения';
     for (const id of ['mode','active','queued']) byId(id).textContent = '—';
