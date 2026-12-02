@@ -27,7 +27,11 @@ $env:PRIVATEAI_INFERENCE='mock'
 
 В `chat` команда `/new` начинает отдельный диалог, `/exit` завершает клиент. `invite` выдаёт код для нового пользователя: передайте его приватно, затем пользователь выполняет `register имя` и `login имя`. Для адреса вне этого ПК укажите `--server https://ваш-домен` перед командой. Эта локальная конфигурация не предназначена для публичного развёртывания.
 
-Если EXE ещё не собран, замените ` .\dist\PrivateAI-Windows-x64.exe` на `.\.venv\Scripts\python.exe cli/main.py`. Для сборки установите `pyinstaller==6.22.3` в `.venv` и выполните `pwsh -File cli/build.ps1`. В Linux используйте `.venv/bin/python`; для сохранения входа нужен рабочий системный keyring.
+Полноэкранный интерфейс: `.\dist\PrivateAI-Windows-x64.exe tui`. `F2` переключает историю, `F3` — светлую и тёмную темы, `Ctrl+N` создаёт новый диалог, `Ctrl+S` прерывает поток, `Ctrl+Q` выходит. Для терминалов с ограниченной графикой используйте `tui --motion disabled` либо команду `ask`.
+
+![Терминал PrivateAI: проверка на синтетическом диалоге](docs/screenshots/tui.svg)
+
+Если EXE ещё не собран, замените `.\dist\PrivateAI-Windows-x64.exe` на `.\.venv\Scripts\python.exe -m cli.main`. Для сборки установите `pyinstaller==6.22.3` в `.venv` и выполните `pwsh -File cli/build.ps1`. В Linux используйте `.venv/bin/python`; для сохранения входа нужен рабочий системный keyring.
 
 **Проверка:** `.\.venv\Scripts\python.exe -m pip install pytest==9.2.0`, затем `.\.venv\Scripts\python.exe -m pytest -q`. Ошибка подключения обычно означает, что первое окно закрыто; проверьте `Invoke-RestMethod http://127.0.0.1:8000/ready`.
 

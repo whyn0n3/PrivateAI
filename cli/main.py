@@ -1,4 +1,5 @@
 import argparse
+import asyncio
 import getpass
 import json
 import os
@@ -49,6 +50,7 @@ def main():
     for name in ('invite', 'history', 'status', 'logout', 'chat'):
         commands.add_parser(name)
     ask = commands.add_parser('ask')
+    commands.add_parser('tui').add_argument('--motion', choices=['full', 'reduced', 'disabled'], default='full')
     ask.add_argument('prompt')
     ask.add_argument('--chat-id')
     commands.add_parser('show').add_argument('chat_id')
@@ -71,7 +73,10 @@ def main():
             if not token:
                 raise ValueError('Сначала выполните login')
             client.headers['Authorization'] = 'Bearer ' + token
-            if args.command == 'ask':
+            if args.command == 'tui':
+                from cli.tui import run_workspace
+                asyncio.run(run_workspace(args.server, token, args.motion))
+            elif args.command == 'ask':
                 stream(client, args.prompt, args.chat_id)
             elif args.command == 'chat':
                 from rich.console import Console

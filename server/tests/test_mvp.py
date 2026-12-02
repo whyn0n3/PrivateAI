@@ -62,6 +62,14 @@ def test_mock_rejected_in_production(monkeypatch):
         pass
 
 
+def test_invalid_input_is_bounded_and_private(client):
+    invalid = 'too-short'
+    r = client.post('/api/auth/login', json={'name': 'test', 'password': invalid})
+    assert r.status_code == 422 and invalid not in r.text
+    r = client.post('/api/auth/login', content=(b'a' * 65536 for _ in range(5)))
+    assert r.status_code == 413
+
+
 def test_queue_cleanup_and_limits():
     class Request:
         async def is_disconnected(self):

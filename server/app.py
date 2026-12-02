@@ -1,6 +1,5 @@
 import asyncio
 import json
-import os
 import sqlite3
 import time
 from collections import deque
@@ -10,12 +9,15 @@ from uuid import uuid4
 
 from argon2.exceptions import VerifyMismatchError
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, SecretStr
 from starlette.concurrency import run_in_threadpool
 
 from .queue import GenerationQueue
+from .body_limit import BodyLimit
 from .inference import Inference, InferenceError
 from .store import database, digest, initialize, new_token, passwords
 
@@ -60,6 +62,15 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title='PrivateAI', version='0.1.0', lifespan=lifespan)
+app.add_middleware(BodyLimit)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, error: RequestValidationError):
+    # FastAPI's default validation body may echo passwords, invitations or prompts.
+    return JSONResponse({'detail': [{'loc': e['loc'], 'type': e['type']} for e in error.errors()]}, status_code=422)
+
+
 bearer = HTTPBearer()
 Token = Annotated[HTTPAuthorizationCredentials, Depends(bearer)]
 

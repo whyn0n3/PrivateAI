@@ -1,0 +1,172 @@
+import json
+from pathlib import Path
+
+import httpx
+from textual import on, work
+from textual.app import App, ComposeResult
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.theme import Theme
+from textual.widgets import Footer, Input, Label, ListItem, ListView, Markdown, Static
+
+
+class Workspace(App):
+    TITLE = 'PrivateAI'
+    CSS = '''
+    Screen { background: $background; }
+    #brand { height: 3; padding: 1 2 0 2; color: $accent; text-style: bold; }
+    #sidebar { width: 28; background: $panel; padding: 1; }
+    #sidebar Label { color: $text-muted; }
+    #chats { background: transparent; }
+    #body { padding: 1 2; }
+    #timeline { height: 1fr; }
+    #status { height: 2; color: $accent; }
+    #draft { border: tall $accent; }
+    .turn { padding: 1; margin-bottom: 1; background: $panel; }
+    .reply { padding: 0 1; margin-bottom: 1; }
+    '''
+    BINDINGS = [('ctrl+n', 'new_chat', 'Новый'), ('ctrl+s', 'stop', 'Стоп'),
+                ('f2', 'sidebar', 'История'), ('f3', 'toggle_theme', 'Тема'), ('ctrl+q', 'quit', 'Выход')]
+
+    def __init__(self, client: httpx.AsyncClient, motion: str = 'full'):
+        super().__init__()
+        tokens = json.loads((Path(__file__).resolve().parents[1] / 'design/tokens/theme.json').read_text('utf8'))
+        for variant in ('dark', 'light'):
+            colors = tokens[variant]
+            self.register_theme(Theme(name='privateai-' + variant, primary=tokens['accent']['primary'],
+                                      accent=tokens['accent']['cyan'] if variant == 'dark' else '#5B21B6',
+                                      background=colors['background'], surface=colors['surface'], panel=colors['surface'],
+                                      foreground=colors['text'], dark=variant == 'dark'))
+        self.client = client
+        self.animation_level = {'full': 'full', 'reduced': 'basic', 'disabled': 'none'}[motion]
+        self.chat: str | None = None
+        self.chats: list[dict] = []
+        self.busy = False
+        self.worker_task = None
+
+    def compose(self) -> ComposeResult:
+        yield Static('◈   P R I V A T E   /   A I', id='brand')
+        with Horizontal():
+            with Vertical(id='sidebar'):
+                yield Label('БИБЛИОТЕКА ДИАЛОГОВ')
+                yield ListView(id='chats')
+            with Vertical(id='body'):
+                yield Static('Подключение…', id='status', markup=False)
+                with VerticalScroll(id='timeline'):
+                    yield Static('Новый диалог\nВведите вопрос, чтобы начать.', classes='turn')
+                yield Input(placeholder='Сообщение · Enter для отправки', id='draft')
+        yield Footer()
+
+    async def on_mount(self):
+        self.theme = 'privateai-dark'
+        self.query_one('#draft').focus()
+        self.query_one('#sidebar').display = self.size.width >= 80
+        try:
+            await self.refresh_chats()
+            result = (await self.client.get('/api/status')).raise_for_status().json()
+            self.status(f"Подключено · {result['inference']} · в очереди: {result['queued']}")
+        except httpx.HTTPError as exc:
+            self.status(f'Ошибка подключения: {exc}')
+
+    def status(self, value: str):
+        self.query_one('#status', Static).update(value)
+
+    async def refresh_chats(self):
+        chats = (await self.client.get('/api/chats')).raise_for_status().json()
+        view = self.query_one(ListView)
+        await view.clear()
+        self.chats = chats
+        await view.extend(ListItem(Label(chat['title'], markup=False)) for chat in chats)
+
+    def action_sidebar(self):
+        panel = self.query_one('#sidebar')
+        panel.display = not panel.display
+        self.query_one('#chats' if panel.display else '#draft').focus()
+
+    def action_toggle_theme(self):
+        self.theme = 'privateai-light' if self.theme == 'privateai-dark' else 'privateai-dark'
+
+    async def action_new_chat(self):
+        if not self.busy:
+            self.chat = None
+            await self.query_one('#timeline').remove_children()
+            self.status('Новый диалог')
+            self.query_one(Input).focus()
+
+    @on(ListView.Selected)
+    async def open_chat(self, event: ListView.Selected):
+        if self.busy or event.list_view.index is None:
+            return
+        chat = self.chats[event.list_view.index]['id']
+        try:
+            messages = (await self.client.get('/api/chats/' + chat)).raise_for_status().json()
+        except httpx.HTTPError as exc:
+            self.status(f'Не удалось открыть диалог: {exc}')
+            return
+        timeline = self.query_one('#timeline')
+        await timeline.remove_children()
+        for message in messages:
+            await timeline.mount(self.bubble(message['role'], message['content']))
+        self.chat = chat
+        timeline.scroll_end(animate=False)
+        self.query_one(Input).focus()
+
+    def bubble(self, role: str, text: str):
+        if role == 'assistant':
+            return Markdown(text, classes='reply', open_links=False)
+        return Static(text, classes='turn', markup=False)
+
+    @on(Input.Submitted)
+    def submit(self, event: Input.Submitted):
+        prompt = event.value.strip()
+        if prompt and not self.busy:
+            self.busy = True
+            event.input.value = ''
+            self.worker_task = self.generate(prompt)
+
+    def action_stop(self):
+        if self.worker_task and self.busy:
+            self.worker_task.cancel()
+            self.status('Остановлено')
+            self.busy = False
+
+    @work(exclusive=True)
+    async def generate(self, prompt: str):
+        timeline = self.query_one('#timeline')
+        parts: list[str] = []
+        answer = Static('', classes='reply', markup=False)
+        try:
+            self.status('Ожидание ответа…')
+            if not self.chat and not list(timeline.query('.reply')):
+                await timeline.remove_children()
+            await timeline.mount(self.bubble('user', prompt), answer)
+            body = {'stream': True, 'chat_id': self.chat, 'messages': [{'role': 'user', 'content': prompt}]}
+            async with self.client.stream('POST', '/v1/chat/completions', json=body) as result:
+                result.raise_for_status()
+                async for line in result.aiter_lines():
+                    if line == 'data: [DONE]':
+                        self.chat = result.headers['x-chat-id']
+                        break
+                    if line.startswith('data: '):
+                        chunk = json.loads(line[6:])
+                        if 'error' in chunk:
+                            raise ValueError('Сбой генерации')
+                        parts.append(chunk['choices'][0]['delta'].get('content', ''))
+                        answer.update(''.join(parts))
+                        timeline.scroll_end(animate=False)
+                else:
+                    raise ValueError('Поток оборвался')
+            await answer.remove()
+            await timeline.mount(self.bubble('assistant', ''.join(parts)))
+            timeline.scroll_end(animate=False)
+            await self.refresh_chats()
+            self.status('Ответ сохранён')
+        except (httpx.HTTPError, ValueError) as exc:
+            self.status(f'Ошибка: {exc}')
+        finally:
+            self.busy = False
+
+
+async def run_workspace(server: str, token: str, motion: str):
+    async with httpx.AsyncClient(base_url=server, timeout=150, trust_env=False,
+                                 headers={'Authorization': 'Bearer ' + token}) as client:
+        await Workspace(client, motion).run_async()
