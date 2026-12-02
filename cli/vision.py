@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageOps
+from cli.language import text as tr
 
 
 def prepare(path: Path) -> bytes:
@@ -26,17 +27,17 @@ def analyze(client, path, question):
     from tkinter import ttk
     from PIL import ImageTk
     payload = prepare(path)
-    root = tk.Tk(); root.title('PrivateAI · Разрешение на отправку')
+    root = tk.Tk(); root.title(tr('PrivateAI · Разрешение на отправку', 'PrivateAI · Confirm upload'))
     image = Image.open(io.BytesIO(payload)); image.thumbnail((800,500)); preview = ImageTk.PhotoImage(image)
     ttk.Label(root, image=preview).pack(); ttk.Label(root, text=f'{client.base_url}\n{question}', wraplength=700).pack()
     accepted = False
     def allow():
         nonlocal accepted
         accepted = True; root.destroy()
-    cancel = ttk.Button(root,text='Отмена',command=root.destroy); cancel.pack(); cancel.focus_set()
-    ttk.Button(root,text='Передать показанное изображение',command=allow).pack()
+    cancel = ttk.Button(root,text=tr('Отмена','Cancel'),command=root.destroy); cancel.pack(); cancel.focus_set()
+    ttk.Button(root,text=tr('Передать показанное изображение','Send the displayed image'),command=allow).pack()
     root.bind('<Escape>', lambda _:root.destroy()); root.mainloop()
-    if not accepted: return 'Отменено'
+    if not accepted: return tr('Отменено','Cancelled')
     return client.post('/api/vision/analyze',json={'question':question,'jpeg':base64.b64encode(payload).decode('ascii')}).raise_for_status().json()['answer']
 
 

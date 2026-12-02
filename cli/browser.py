@@ -1,4 +1,5 @@
 from urllib.parse import urlsplit
+from cli.language import text as tr
 
 
 def origin(url):
@@ -17,23 +18,23 @@ def operate(page, role, name, text, approve):
     if target.count() != 1 or not target.is_visible() or not target.is_enabled():
         raise ValueError('Однозначный доступный элемент не найден')
     target.highlight()
-    if not approve(f'{role} · {name} · ' + ('ввести показанный текст: ' + str(text) if role == 'textbox' else 'нажать')):
-        return 'Отменено'
+    if not approve(f'{role} · {name} · ' + (tr('ввести показанный текст: ', 'enter displayed text: ') + str(text) if role == 'textbox' else tr('нажать','click'))):
+        return tr('Отменено','Cancelled')
     if role == 'textbox':
         if text is None or len(text) > 2048 or target.get_attribute('type') == 'password':
             raise ValueError('Недопустимый ввод')
         target.fill(text, timeout=3000)
         if target.input_value() != text:
             raise ValueError('Текст не подтверждён')
-        return 'Текст проверен'
+        return tr('Текст проверен','Text verified')
     target.click(timeout=3000)
-    return f'Нажатие выполнено · {page.title()}'
+    return tr('Нажатие выполнено · ', 'Clicked · ') + page.title()
 
 
 def browse(url, approve, ask, show):
     from playwright.sync_api import Error, sync_playwright
     scope = origin(url)
-    if not approve('Открыть отдельное окно Edge: ' + url):
+    if not approve(tr('Открыть отдельное окно Edge: ', 'Open a separate Edge window: ') + url):
         return
     def route(request):
         try:
@@ -52,11 +53,11 @@ def browse(url, approve, ask, show):
             page.goto(url, wait_until='domcontentloaded', timeout=15000)
             while not page.is_closed():
                 show(page.locator('body').aria_snapshot()[:4000])
-                role = ask('Роль: button / textbox / link, Enter — выход: ').strip()
+                role = ask(tr('Роль: button / textbox / link, Enter — выход: ', 'Role: button / textbox / link, Enter to exit: ')).strip()
                 if not role:
                     break
-                name = ask('Доступное имя: ')
-                text = ask('Текст: ') if role == 'textbox' else None
+                name = ask(tr('Доступное имя: ', 'Accessible name: '))
+                text = ask(tr('Текст: ', 'Text: ')) if role == 'textbox' else None
                 try:
                     show(operate(page, role, name, text, approve))
                 except (Error, ValueError) as exc:

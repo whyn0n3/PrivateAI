@@ -4,13 +4,14 @@ import multiprocessing as mp
 import os
 import time
 from ctypes import wintypes
+from .language import text as tr
 
 
 def controls(hwnd, pid):
     from pywinauto import Desktop
     window = Desktop(backend='uia').window(handle=hwnd).wrapper_object()
     if window.process_id() != pid:
-        raise ValueError('Окно изменилось')
+        raise ValueError(tr('Окно изменилось', 'Window changed'))
     result = []
     for item in window.descendants():
         info = item.element_info
@@ -41,20 +42,20 @@ def worker(channel, op, args):
                 rid, kind, name, bounds = args[2]
                 match = next((row for row in items if row[:3] == (rid, kind, name)), None)
                 if not match:
-                    raise ValueError('Элемент изменился: обновите список')
+                    raise ValueError(tr('Элемент изменился: обновите список', 'Control changed: refresh the list'))
                 element = match[-1]
                 if op == 'invoke' and kind == 'Button':
                     element.iface_invoke.Invoke()
-                    payload = 'UIA Invoke выполнен. Проверьте новое состояние окна.'
+                    payload = tr('UIA Invoke выполнен. Проверьте новое состояние окна.', 'UIA Invoke complete. Verify the new window state.')
                 elif op == 'fill' and kind == 'Edit':
                     element.iface_value.SetValue(args[3])
                     if element.iface_value.CurrentValue != args[3]:
-                        raise ValueError('Значение поля не подтверждено')
-                    payload = 'Текст подтверждён чтением поля через UIA.'
+                        raise ValueError(tr('Значение поля не подтверждено', 'Field value was not verified'))
+                    payload = tr('Текст подтверждён чтением поля через UIA.', 'Text verified through UIA readback.')
                 elif op in ('mouse', 'keyboard'):
                     payload = native_input(hwnd, pid, element, kind, op, args[3])
                 else:
-                    raise ValueError('Действие не соответствует типу элемента')
+                    raise ValueError(tr('Действие не соответствует типу элемента', 'Action does not match the control type'))
         channel.send((True, payload))
     except Exception as exc:
         channel.send((False, f'{type(exc).__name__}: {exc}'))
@@ -69,18 +70,18 @@ def native_input(window, pid, element, kind, op, text):
     target_pid = wintypes.DWORD()
     user32.GetWindowThreadProcessId(child, ctypes.byref(target_pid))
     if not child or target_pid.value != pid or not user32.IsChild(window, child):
-        raise ValueError('У элемента нет отдельного HWND выбранного окна')
+        raise ValueError(tr('У элемента нет отдельного HWND выбранного окна', 'Control has no separate HWND in the selected window'))
     def send(message, key, value=0):
         result = ctypes.c_size_t()
         if not user32.SendMessageTimeoutW(child, message, key, value, 2, 300, ctypes.byref(result)):
-            raise ValueError('Элемент не подтвердил обработку сообщения')
+            raise ValueError(tr('Элемент не подтвердил обработку сообщения', 'Control did not acknowledge the message'))
     if op == 'mouse' and kind == 'Button':
         rect = wintypes.RECT()
         if not user32.GetClientRect(child, ctypes.byref(rect)):
-            raise ValueError('Не удалось определить границы кнопки')
+            raise ValueError(tr('Не удалось определить границы кнопки', 'Could not determine button bounds'))
         point = (rect.right // 2) | ((rect.bottom // 2) << 16)
         send(0x201, 1, point); send(0x202, 0, point)
-        return 'Нажатие передано выбранной кнопке.'
+        return tr('Нажатие передано выбранной кнопке.', 'Click delivered to the selected button.')
     if op == 'keyboard' and kind == 'Edit' and len(text) <= 256 and text.isprintable():
         # Send printable UTF-16 units only. Do not synthesize global shortcuts.
         send(0xB1, 0, -1)
@@ -88,9 +89,9 @@ def native_input(window, pid, element, kind, op, text):
         for i in range(0, len(encoded), 2):
             send(0x102, int.from_bytes(encoded[i:i+2], 'little'))
         if element.iface_value.CurrentValue != text:
-            raise ValueError('Введённый текст не подтверждён чтением поля')
-        return 'Клавиатурный ввод подтверждён чтением поля.'
-    raise ValueError('Требуется кнопка или обычное поле и 1–256 печатных символов')
+            raise ValueError(tr('Введённый текст не подтверждён чтением поля', 'Field readback did not match input'))
+        return tr('Клавиатурный ввод подтверждён чтением поля.', 'Keyboard input verified by reading the field.')
+    raise ValueError(tr('Требуется кнопка или обычное поле и 1–256 печатных символов', 'Select a button or a regular field and enter 1–256 printable characters'))
 
 
 def propose(channel, server, token, goal, target, verified):
@@ -102,7 +103,7 @@ def propose(channel, server, token, goal, target, verified):
             action = parser.validate_python(response.raise_for_status().json())
             expected = 'fill' if target[1] == 'Edit' else 'invoke'
             if action.tool != 'finish' and (verified or action.tool != expected):
-                raise ValueError('Действие не соответствует выбранной цели')
+                raise ValueError(tr('Действие не соответствует выбранной цели', 'Action does not match the selected target'))
             channel.send((True, action.model_dump()))
     except Exception as exc:
         channel.send((False, str(exc)))
@@ -117,7 +118,7 @@ def choose(channel, server, token, body):
         turn = DecideTurn.model_validate(body)
         with httpx.Client(base_url=server, trust_env=False, timeout=30, headers={'Authorization':'Bearer '+token}) as client:
             result = decision_parser.validate_python(client.post('/api/agent/computer/decide',json=body).raise_for_status().json())
-            if isinstance(result,Select) and result.grant not in turn.remaining(): raise ValueError('Цель не разрешена')
+            if isinstance(result,Select) and result.grant not in turn.remaining(): raise ValueError(tr('Цель не разрешена', 'Target not allowed'))
             channel.send((True,result.model_dump()))
     except Exception as exc: channel.send((False,str(exc)))
     finally: channel.close()
@@ -125,7 +126,7 @@ def choose(channel, server, token, body):
 
 def panel(server=None, token=None, motion='full'):
     if os.name != 'nt':
-        raise ValueError('Для Computer Use требуется Windows')
+        raise ValueError(tr('Для Computer Use требуется Windows', 'Computer Use requires Windows'))
     import tkinter as tk
     from tkinter import messagebox, ttk
     user32 = ctypes.windll.user32
@@ -172,7 +173,7 @@ def panel(server=None, token=None, motion='full'):
     if not registered.is_set():
         shutdown.set()
         root.destroy()
-        raise ValueError('Ctrl+Alt+F12 недоступна. Панель не запущена.')
+        raise ValueError(tr('Ctrl+Alt+F12 недоступна. Панель не запущена.', 'Ctrl+Alt+F12 unavailable. Panel not started.'))
     context = mp.get_context('spawn')
     process = receiver = None
     pending = ''
@@ -188,9 +189,9 @@ def panel(server=None, token=None, motion='full'):
     verified_order = []
     selected_grant = 0
     windows, items, borders = [], [], []
-    status = tk.StringVar(value='Выберите одно окно')
+    status = tk.StringVar(value=tr('Выберите одно окно', 'Select one window'))
     clock = tk.StringVar()
-    sequence_status = tk.StringVar(value='Маршрут пуст')
+    sequence_status = tk.StringVar(value=tr('Маршрут пуст', 'No steps selected'))
     title = tk.Label(root, text='◈  PRIVATE AI   /   COMPUTER USE', fg='#22d3ee', bg='#111827', font=('Segoe UI', 12, 'bold'))
     title.pack(anchor='w')
     progress = ttk.Progressbar(root,style='Activity.Horizontal.TProgressbar',mode='indeterminate',length=340)
@@ -203,7 +204,7 @@ def panel(server=None, token=None, motion='full'):
     text = ttk.Entry(root)
     text.pack(fill='x')
     method = tk.BooleanVar(value=False)
-    ttk.Checkbutton(root, text='Адресные сообщения мыши / клавиатуры', variable=method).pack(anchor='w')
+    ttk.Checkbutton(root, text=tr('Адресные сообщения мыши / клавиатуры', 'Targeted mouse / keyboard messages'), variable=method).pack(anchor='w')
     ttk.Label(root, textvariable=status, wraplength=380).pack(fill='x', pady=5)
     bar = ttk.Frame(root); bar.pack(fill='x')
 
@@ -211,18 +212,18 @@ def panel(server=None, token=None, motion='full'):
         nonlocal running_sequence, step_number, plan, objective
         objective = ''; verified_order.clear()
         running_sequence = False; step_number = 0; plan = None
-        sequence.clear(); sequence_status.set('Маршрут пуст')
+        sequence.clear(); sequence_status.set(tr('Маршрут пуст', 'No steps selected'))
 
     def add_step():
         if process or paused or running_sequence: return
         i, j = window_box.current(), item_box.current()
         goal = text.get().strip()
         if i < 0 or j < 0 or not 1 <= len(goal) <= 256:
-            status.set('Выберите окно, элемент и введите задачу шага'); return
+            status.set(tr('Выберите окно, элемент и введите задачу шага', 'Choose a window, a control and a task for this step')); return
         if len(sequence) >= 12:
-            status.set('Максимум 12 шагов'); return
+            status.set(tr('Максимум 12 шагов', 'Maximum 12 steps')); return
         sequence.append((tuple(windows[i]), items[j], goal))
-        sequence_status.set(f'Выбрано шагов: {len(sequence)} · последний: {items[j][2]}')
+        sequence_status.set(tr('Выбрано шагов: ', 'Selected steps: ') + str(len(sequence)) + tr(' · последний: ', ' · last: ') + items[j][2])
 
     def launch_model(verified):
         nonlocal receiver, process, deadline, pending
@@ -230,7 +231,7 @@ def panel(server=None, token=None, motion='full'):
         receiver, sender = context.Pipe(duplex=False)
         process = context.Process(target=propose, args=(sender,server,token,plan[2],plan[1],verified),daemon=True)
         pending = 'report' if verified else 'plan'
-        status.set('Проверка результата' if verified else 'Ожидание предложения модели')
+        status.set(tr('Проверка результата', 'Verify result') if verified else tr('Ожидание предложения модели', 'Waiting for model proposal'))
         deadline = time.monotonic()+35; process.start(); sender.close()
 
     def next_step():
@@ -240,11 +241,11 @@ def panel(server=None, token=None, motion='full'):
             body = {'goal':objective,'grants':[{'kind':target[1],'name':target[2],'instruction':goal} for _,target,goal in sequence],
                     'verified_order':list(verified_order)}
             receiver,sender = context.Pipe(duplex=False)
-            pending='choose'; deadline=time.monotonic()+35; status.set('Планирование следующего действия')
+            pending='choose'; deadline=time.monotonic()+35; status.set(tr('Планирование следующего действия', 'Planning the next action'))
             process=context.Process(target=choose,args=(sender,server,token,body),daemon=True); process.start(); sender.close()
             return
         if step_number == len(sequence):
-            count = len(sequence); discard_sequence(); status.set(f'Маршрут завершён: {count} шагов'); return
+            count = len(sequence); discard_sequence(); status.set(tr(f'Маршрут завершён: {count} шагов', f'Sequence complete: {count} steps')); return
         begin_grant(step_number+1)
 
     def begin_grant(index):
@@ -253,16 +254,19 @@ def panel(server=None, token=None, motion='full'):
         window, target, goal = sequence[index-1]
         step_number += 1
         plan = (window[:2], target, goal)
-        sequence_status.set(f'Шаг {step_number}/{len(sequence)} · {window[2]} · {target[2]}')
+        sequence_status.set(tr('Шаг ', 'Step ') + f'{step_number}/{len(sequence)} · {window[2]} · {target[2]}')
         launch_model(False)
 
     def run_sequence(dynamic=False):
         nonlocal running_sequence, objective
         if paused or process or not sequence or running_sequence: return
         goal = text.get().strip() if dynamic else ''
-        if dynamic and not 1 <= len(goal) <= 512: status.set('Введите общую цель'); return
+        if dynamic and not 1 <= len(goal) <= 512: status.set(tr('Введите общую цель', 'Enter the overall goal')); return
         summary = '\n'.join(f'{i}. {w[2]} · {t[1]} {t[2]}: {g}' for i,(w,t,g) in enumerate(sequence,1))
-        if not messagebox.askyesno('Разрешить маршрут?', f'Сервер: {server}\nЦель: {goal or "По порядку"}\nПередаются тип, имя элемента и задача каждого шага.\n\n{summary}', parent=root): return
+        mode = goal or tr('По порядку', 'In order')
+        details = tr(f'Сервер: {server}\nЦель: {mode}\nПередаются тип, имя элемента и задача каждого шага.',
+                     f'Server: {server}\nGoal: {mode}\nThe control type, name and task for each step will be sent.')
+        if not messagebox.askyesno(tr('Разрешить маршрут?', 'Allow this sequence?'), details + '\n\n' + summary, parent=root): return
         objective = goal
         running_sequence = True; next_step()
 
@@ -313,7 +317,7 @@ def panel(server=None, token=None, motion='full'):
         nonlocal paused, plan
         discard_sequence()
         paused = not paused
-        cancel(); status.set('Пауза' if paused else 'Готово'); pause_button.configure(text='Продолжить' if paused else 'Пауза')
+        cancel(); status.set(tr('Пауза', 'Pause') if paused else tr('Готово', 'Ready')); pause_button.configure(text=tr('Продолжить', 'Resume') if paused else tr('Пауза', 'Pause'))
 
     def start(op):
         nonlocal process, receiver, pending, deadline, plan
@@ -335,8 +339,8 @@ def panel(server=None, token=None, motion='full'):
                 if op in ('plan', 'report'):
                     if op == 'plan':
                         goal = text.get().strip()
-                        if not 1 <= len(goal) <= 256: status.set('Введите задачу (1–256 символов)'); return
-                        if not messagebox.askyesno('Передать модели?', f'{server}\n{target[1]}: {target[2]}\nЗадача: {goal}', parent=root): return
+                        if not 1 <= len(goal) <= 256: status.set(tr('Введите задачу (1–256 символов)', 'Enter a task (1–256 characters)')); return
+                        if not messagebox.askyesno(tr('Передать модели?', 'Send to model?'), f'{server}\n{target[1]}: {target[2]}\n' + tr('Задача: ', 'Task: ') + goal, parent=root): return
                         plan = (tuple(args), target, goal)
                     if not plan or plan[:2] != (tuple(args), target) or stopped.is_set(): return
                     args = (server, token, plan[2], target, op == 'report'); target_worker = propose
@@ -348,11 +352,11 @@ def panel(server=None, token=None, motion='full'):
                         plan = None
                         if method.get(): action = 'mouse' if target[1] == 'Button' else 'keyboard'
                     detail = f'{action} · {windows[i][2]} · {target[1]} {target[2]}'
-                    if action in ('fill', 'keyboard'): detail += '\nТекст: ' + text.get()
-                    if not messagebox.askyesno('Разрешить действие?', detail, parent=root): plan = None; return
+                    if action in ('fill', 'keyboard'): detail += tr('\nТекст: ', '\nText: ') + text.get()
+                    if not messagebox.askyesno(tr('Разрешить действие?', 'Allow this action?'), detail, parent=root): plan = None; return
                     if paused or stopped.is_set() or not root.winfo_exists(): return
                     op = action; args.extend([target, text.get()]); clear_borders()
-        pending = op; status.set('Выполняется: ' + op); deadline = time.monotonic() + 12
+        pending = op; status.set(tr('Выполняется: ', 'Running: ') + op); deadline = time.monotonic() + 12
         receiver, sender = context.Pipe(duplex=False)
         process_args = (sender, op, args) if target_worker is worker else (sender, *args)
         process = context.Process(target=target_worker, args=process_args, daemon=True)
@@ -367,26 +371,26 @@ def panel(server=None, token=None, motion='full'):
             was_active = active
             if active and motion=='full': progress.start(45)
             else: progress.stop()
-        clock.set(f'Операций: {operations}   ·   {int(time.monotonic()-started)} с   ·   Стоп: Ctrl+Alt+F12')
+        clock.set(tr('Операций: ', 'Operations: ') + f'{operations}   ·   {int(time.monotonic()-started)}' + tr(' с   ·   Стоп: ', ' s   ·   Stop: ') + 'Ctrl+Alt+F12')
         if process and receiver.poll():
             try: ok, data = receiver.recv()
-            except EOFError: ok, data = False, 'Процесс завершился без результата'
+            except EOFError: ok, data = False, tr('Процесс завершился без результата', 'Process exited without a result')
             cancel()
             if ok and pending == 'windows':
-                windows[:] = data; window_box.set(''); window_box.configure(values=[f'{w[2]} · {w[1]}' for w in data]); status.set('Выберите окно')
+                windows[:] = data; window_box.set(''); window_box.configure(values=[f'{w[2]} · {w[1]}' for w in data]); status.set(tr('Выберите окно', 'Select a window'))
             elif ok and pending == 'inspect':
-                items[:] = data; item_box.configure(values=[f'{i+1}. {v[1]} · {v[2]}' for i,v in enumerate(data)]); status.set(f'Найдено элементов: {len(data)}')
+                items[:] = data; item_box.configure(values=[f'{i+1}. {v[1]} · {v[2]}' for i,v in enumerate(data)]); status.set(tr('Найдено элементов: ', 'Controls found: ') + str(len(data)))
             elif ok and pending == 'choose' and running_sequence:
                 if data['tool'] == 'finish':
-                    count=len(verified_order); report=data['report']; discard_sequence(); status.set(f'Проверено: {count}. {report}')
+                    count=len(verified_order); report=data['report']; discard_sequence(); status.set(tr('Проверено: ', 'Verified: ') + f'{count}. {report}')
                 elif 1 <= data['grant'] <= len(sequence) and data['grant'] not in verified_order: begin_grant(data['grant'])
-                else: discard_sequence(); status.set('Не разрешён выбор цели')
+                else: discard_sequence(); status.set(tr('Не разрешён выбор цели', 'Target selection not allowed'))
             elif ok and pending in ('plan', 'report'):
                 if running_sequence:
                     if pending == 'report' and data['tool'] == 'finish':
                         verified_order.append(selected_grant); status.set(data['report']); next_step()
                     elif data['tool'] == 'finish':
-                        discard_sequence(); status.set('Модель не предложила действие: '+data['report'])
+                        discard_sequence(); status.set(tr('Модель не предложила действие: ', 'No action proposed: ')+data['report'])
                     else:
                         run_proposal(data)
                 elif data['tool'] == 'finish': status.set(data['report']); plan = None
@@ -396,31 +400,31 @@ def panel(server=None, token=None, motion='full'):
             else:
                 operations += int(ok); status.set(str(data)[:200])
                 if ok and running_sequence:
-                    if pending == 'invoke' and not messagebox.askyesno('Проверка результата', 'Наблюдаемый результат соответствует задаче шага?', parent=root):
-                        discard_sequence(); status.set('Остановлено: эффект кнопки не подтверждён')
+                    if pending == 'invoke' and not messagebox.askyesno(tr('Проверка результата', 'Verify result'), tr('Наблюдаемый результат соответствует задаче шага?', 'Does the observed result match the step objective?'), parent=root):
+                        discard_sequence(); status.set(tr('Остановлено: эффект кнопки не подтверждён', 'Stopped: button effect was not verified'))
                     else: launch_model(True)
                 elif running_sequence:
-                    discard_sequence(); status.set('Маршрут остановлен: '+str(data)[:150])
+                    discard_sequence(); status.set(tr('Маршрут остановлен: ', 'Sequence stopped: ')+str(data)[:150])
                 elif ok and plan and pending == 'fill': start('report')
                 elif ok and plan and pending == 'invoke':
-                    if messagebox.askyesno('Проверка результата', 'Целевое окно достигло ожидаемого состояния?', parent=root): start('report')
+                    if messagebox.askyesno(tr('Проверка результата', 'Verify result'), tr('Целевое окно достигло ожидаемого состояния?', 'Has the target window reached the expected state?'), parent=root): start('report')
                     else: plan = None
                 else: plan = None
         elif process and time.monotonic() > deadline:
-            cancel(); discard_sequence(); status.set('Операция остановлена по тайм-ауту')
+            cancel(); discard_sequence(); status.set(tr('Операция остановлена по тайм-ауту', 'Operation stopped after timeout'))
         root.after(40, tick)
 
     def run_proposal(data):
         nonlocal process, receiver, pending, deadline
         window, target, goal = sequence[selected_grant-1]
         op = data['tool']; value = data.get('text','')
-        detail = f'{window[2]} · {target[1]} {target[2]}\nЗадача: {goal}\n{op}: {value}'
-        if not messagebox.askyesno('Разрешить действие?',detail,parent=root):
-            discard_sequence(); status.set('Маршрут отменён'); return
+        detail = f'{window[2]} · {target[1]} {target[2]}\n' + tr('Задача: ', 'Task: ') + f'{goal}\n{op}: {value}'
+        if not messagebox.askyesno(tr('Разрешить действие?', 'Allow this action?'),detail,parent=root):
+            discard_sequence(); status.set(tr('Маршрут отменён', 'Sequence cancelled')); return
         if stopped.is_set() or paused or not running_sequence: return
         receiver, sender = context.Pipe(duplex=False)
         process = context.Process(target=worker,args=(sender,op,[*window[:2],target,value]),daemon=True)
-        pending = op; deadline = time.monotonic()+12; status.set('Выполняется: '+op)
+        pending = op; deadline = time.monotonic()+12; status.set(tr('Выполняется: ', 'Running: ')+op)
         process.start(); sender.close()
 
     def change_window(_):
@@ -430,16 +434,16 @@ def panel(server=None, token=None, motion='full'):
 
     window_box.bind('<<ComboboxSelected>>', change_window)
     item_box.bind('<<ComboboxSelected>>', outline)
-    for label, fn in [('Окна', lambda: start('windows')), ('Выполнить', lambda: start('action'))]:
+    for label, fn in [(tr('Окна', 'Windows'), lambda: start('windows')), (tr('Выполнить', 'Run'), lambda: start('action'))]:
         ttk.Button(bar,text=label,command=fn).pack(side='left')
-    if server: ttk.Button(bar,text='Модель',command=lambda: start('plan')).pack(side='left')
-    pause_button = ttk.Button(bar,text='Пауза',command=pause); pause_button.pack(side='left')
-    ttk.Button(bar,text='Стоп',style='Danger.TButton',command=stop).pack(side='left')
+    if server: ttk.Button(bar,text=tr('Модель', 'Model'),command=lambda: start('plan')).pack(side='left')
+    pause_button = ttk.Button(bar,text=tr('Пауза', 'Pause'),command=pause); pause_button.pack(side='left')
+    ttk.Button(bar,text=tr('Стоп', 'Stop'),style='Danger.TButton',command=stop).pack(side='left')
     if server:
         route_bar = ttk.Frame(root); route_bar.pack(fill='x',pady=4)
-        ttk.Button(route_bar,text='+ Шаг',command=add_step).pack(side='left')
-        ttk.Button(route_bar,text='Запустить маршрут',command=run_sequence).pack(side='left')
-        ttk.Button(route_bar,text='По цели',command=lambda: run_sequence(True)).pack(side='left')
-        ttk.Button(route_bar,text='Сброс',command=lambda: (cancel(),discard_sequence())).pack(side='left')
+        ttk.Button(route_bar,text=tr('+ Шаг', 'Add step'),command=add_step).pack(side='left')
+        ttk.Button(route_bar,text=tr('Запустить маршрут', 'Run sequence'),command=run_sequence).pack(side='left')
+        ttk.Button(route_bar,text=tr('По цели', 'By goal'),command=lambda: run_sequence(True)).pack(side='left')
+        ttk.Button(route_bar,text=tr('Сброс', 'Reset'),command=lambda: (cancel(),discard_sequence())).pack(side='left')
         ttk.Label(root,textvariable=sequence_status).pack(fill='x')
     root.protocol('WM_DELETE_WINDOW', stop); root.after(0,tick); root.after(20,lambda: start('windows')); root.mainloop()

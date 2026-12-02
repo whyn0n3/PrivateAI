@@ -14,6 +14,7 @@ from rich.syntax import Syntax
 
 from shared.project import Finish, InspectWorkspace, ProjectTurn, RunTests, Source, WriteFile, action_parser
 from .checkpoint import fingerprints
+from .language import text as tr
 
 IMAGE = 'python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016'
 
@@ -207,9 +208,9 @@ def project(client, root: Path, names: list[str], goal: str, *, approve, console
     console.print(f'Проект: {root}\nСервер: {client.base_url}', markup=False)
     for f in turn.files:
         console.print(printable(f'{f.name}:\n{f.content}'), markup=False, highlight=False)
-    if not approve('Передать выбранные тексты и задачу серверу?'):
+    if not approve(tr('Передать выбранные тексты и задачу серверу?', 'Send the selected texts and task to the server?')):
         return
-    if trusted and not approve(f'Доверять только {", ".join(trusted)} на снимках этих файлов до выхода?'):
+    if trusted and not approve(tr(f'Доверять только {", ".join(trusted)} на снимках этих файлов до выхода?', f'Trust only {", ".join(trusted)} on snapshots of these files until exit?')):
         return
     if save: save(state)
     seen = set()
@@ -228,14 +229,14 @@ def project(client, root: Path, names: list[str], goal: str, *, approve, console
             if save: save({**state, 'done': True})
             return
         if isinstance(action, RunTests):
-            if 'run_tests' not in trusted and not approve('Запустить unittest в изолированном Docker на копии выбранных файлов?'):
+            if 'run_tests' not in trusted and not approve(tr('Запустить unittest в изолированном Docker на копии выбранных файлов?', 'Run unittest in isolated Docker on copies of the selected files?')):
                 return
             observation = test_snapshot(turn.files,cancelled)
             console.print(observation, markup=False)
-            if not approve('Передать показанный результат тестов серверу?'):
+            if not approve(tr('Передать показанный результат тестов серверу?', 'Send the displayed test result to the server?')):
                 return
         elif isinstance(action, InspectWorkspace):
-            if 'inspect_workspace' not in trusted and not approve(f'Выполнить фиксированный листинг {action.shell} имён выбранных файлов?'):
+            if 'inspect_workspace' not in trusted and not approve(tr(f'Выполнить фиксированный листинг {action.shell} имён выбранных файлов?', f'Run the fixed {action.shell} listing of selected filenames?')):
                 return
             observation = inspect_workspace(turn.files, action.shell)
             console.print(observation, markup=False)
@@ -251,7 +252,7 @@ def project(client, root: Path, names: list[str], goal: str, *, approve, console
             diff = difflib.unified_diff(source.content.splitlines(), action.content.splitlines(), fromfile=source.name,
                                         tofile=source.name, lineterm='')
             console.print(Syntax(printable('\n'.join(diff)), 'diff', word_wrap=True))
-            if not approve(f'Записать {source.name} ({len(action.content)} символов)?'):
+            if not approve(tr(f'Записать {source.name} ({len(action.content)} символов)?', f'Write {source.name} ({len(action.content)} characters)?')):
                 return
             if save:
                 checksum = fingerprints([action.content.encode('utf8')])[0]

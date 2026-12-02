@@ -9,10 +9,11 @@ from textual.containers import Horizontal
 from textual.widgets import Button, Footer, RichLog, Static
 
 from .project import printable, project
+from .language import text as tr
 
 
 class ProjectWorkspace(App):
-    TITLE = 'PrivateAI · Проект'
+    TITLE = tr('PrivateAI · Проект', 'PrivateAI · Project')
     CSS = '''
     Screen { background: #080b12; }
     #heading { height: 3; padding: 1 2 0 2; color: #22d3ee; text-style: bold; }
@@ -21,7 +22,7 @@ class ProjectWorkspace(App):
     Horizontal { height: 3; margin: 0 1; }
     Button { margin-right: 1; }
     '''
-    BINDINGS = [('escape', 'stop', 'Остановить'), ('ctrl+q', 'quit', 'Закрыть')]
+    BINDINGS = [('escape', 'stop', tr('Остановить','Stop')), ('ctrl+q', 'quit', tr('Закрыть','Close'))]
 
     def __init__(self, client: httpx.Client, root: Path, names: list[str], goal: str, read_only=False, **options):
         super().__init__()
@@ -33,12 +34,12 @@ class ProjectWorkspace(App):
         self.allowed = False
 
     def compose(self) -> ComposeResult:
-        yield Static('◈   PRIVATE AI   /   РАБОТА С ПРОЕКТОМ', id='heading')
+        yield Static(tr('◈   PRIVATE AI   /   РАБОТА С ПРОЕКТОМ','◈   PRIVATE AI   /   PROJECT'), id='heading')
         yield RichLog(wrap=True, markup=False, highlight=False, max_lines=10000)
-        yield Static('Подготовка проекта…', id='question', markup=False)
+        yield Static(tr('Подготовка проекта…','Preparing project…'), id='question', markup=False)
         with Horizontal():
-            yield Button('Разрешить', id='allow', variant='primary', disabled=True)
-            yield Button('Остановить', id='stop')
+            yield Button(tr('Разрешить','Allow'), id='allow', variant='primary', disabled=True)
+            yield Button(tr('Остановить','Stop'), id='stop')
         yield Footer()
 
     def write(self, content):
@@ -68,7 +69,7 @@ class ProjectWorkspace(App):
     @on(Button.Pressed, '#allow')
     def accept(self):
         self.query_one('#allow', Button).disabled = True
-        self.query_one('#question', Static).update('Выполняется подтверждённый шаг…')
+        self.query_one('#question', Static).update(tr('Выполняется подтверждённый шаг…','Running approved step…'))
         self.allowed = True
         self.decision.set()
 
@@ -76,7 +77,7 @@ class ProjectWorkspace(App):
     def action_stop(self):
         self.stopped.set(); self.decision.set()
         self.query_one('#allow', Button).disabled = True
-        self.query_one('#question', Static).update('Новые действия запрещены')
+        self.query_one('#question', Static).update(tr('Новые действия запрещены','Further actions blocked'))
 
     def on_unmount(self):
         self.stopped.set(); self.decision.set()
@@ -86,8 +87,8 @@ class ProjectWorkspace(App):
         try:
             project(self.client, self.root_path, self.names, self.goal, approve=self.approve,
                     console=self, read_only=self.read_only, cancelled=self.stopped.is_set, **self.options)
-            result = 'Остановлено' if self.stopped.is_set() else 'Задача завершена'
+            result = tr('Остановлено','Stopped') if self.stopped.is_set() else tr('Задача завершена','Task finished')
         except (ValueError, OSError, httpx.HTTPError) as exc:
-            result = 'Ошибка: ' + printable(str(exc))
+            result = tr('Ошибка: ','Error: ') + printable(str(exc))
         if not self.stopped.is_set():
             self.call_from_thread(self.query_one('#question', Static).update, result)
