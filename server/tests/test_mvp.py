@@ -120,6 +120,26 @@ def test_stream_failure_keeps_http_status_without_logging_content(client, monkey
     assert not client.get('/api/chats').json()
 
 
+def test_model_maintenance_refuses_new_work(client):
+    password = secrets.token_urlsafe()
+    with database() as db:
+        db.executemany('INSERT INTO users(name,password,admin) VALUES(?,?,?)',
+                       [(name,passwords.hash(password),role) for name,role in [('reader',0),('owner',1)]])
+    endpoint = '/api/admin/model/admission'
+    change = {'model':'privateai-mock', 'accepting':False}
+    for name, status in [('reader',403),('owner',200)]:
+        access = client.post('/api/auth/login',json={'name':name,'password':password}).json()
+        client.headers['Authorization'] = 'Bearer '+access['access_token']
+        assert client.put(endpoint,json=change).status_code == status
+    body = {'messages':[{'role':'user','content':'test'}]}
+    for stream in (True,False):
+        assert client.post('/v1/chat/completions',json={**body,'stream':stream}).status_code == 503
+    assert client.put(endpoint,json={**change,'model':'stale','accepting':True}).status_code == 409
+    assert not client.get('/api/chats').json()
+    client.put(endpoint,json={**change,'accepting':True}).raise_for_status()
+    client.post('/v1/chat/completions',json=body).raise_for_status()
+
+
 def test_chat_token_budget_before_sse(client, monkeypatch):
     import httpx
     import json

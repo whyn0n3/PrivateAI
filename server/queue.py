@@ -18,6 +18,7 @@ class GenerationQueue:
         self.active: int | None = None
         self.users: Counter[int] = Counter()
         self.changed = asyncio.Condition()
+        self.accepting = True
 
     def positions(self, owner: int) -> list[int]:
         return [i for i, user in enumerate(self.pending.values(), 1) if user == owner]
@@ -25,6 +26,8 @@ class GenerationQueue:
     @asynccontextmanager
     async def slot(self, owner: int, request: Request):
         arrival = time.monotonic()
+        if not self.accepting:
+            raise HTTPException(503, 'Приём новых генераций приостановлен для обслуживания')
         limit = self.account_limit(owner) if self.account_limit else self.per_user
         if len(self.pending) >= self.capacity or self.users[owner] >= limit:
             raise HTTPException(429, 'Очередь заполнена')

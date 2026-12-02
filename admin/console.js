@@ -53,6 +53,14 @@ async function refresh() {
     byId('request-counts').textContent = `С запуска API · запросов: ${counts.total} · с ошибкой: ${counts.failed} · из них обрывов SSE: ${counts.stream_errors} · аккаунтов: ${users.length}`;
     const states = {mock:'тестовый движок', loaded:'загружена', sleeping:'выгружена до следующего запроса', unknown:'нет измерения'};
     byId('residency').textContent = `${model.model} · ${states[model.residency] || states.unknown}`;
+    const admission = byId('model-admission'); admission.disabled = false;
+    admission.textContent = model.accepting ? 'Приостановить новые генерации' : 'Возобновить генерации';
+    admission.onclick = async () => {
+      if (!window.confirm(`${admission.textContent} для ${model.model}? Уже принятые запросы продолжат работу.`)) return;
+      admission.disabled = true;
+      try { await api('/api/admin/model/admission','PUT',{model:model.model, accepting:!model.accepting}); await refresh(); }
+      catch (error) { notice(error.message); }
+    };
     const list = byId('errors');
     list.replaceChildren();
     for (const entry of failures.errors) {
@@ -76,6 +84,7 @@ async function refresh() {
     byId('request-counts').textContent = 'Нет данных о запросах';
     byId('errors').replaceChildren();
     byId('residency').textContent = 'Состояние модели неизвестно';
+    byId('model-admission').disabled = true;
     drawTelemetry([]);
     series = {ram:[],temperature:[],speed:[]}; drawPerformance();
     byId('gpu').textContent = 'Нет измерения';

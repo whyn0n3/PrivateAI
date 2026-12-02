@@ -9,6 +9,7 @@ from collections import deque
 from pathlib import Path
 
 import psutil
+from pydantic import BaseModel, ConfigDict
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -34,7 +35,23 @@ async def model_state(request: Request, token: Token):
     with database() as db:
         administrator(db, token)
     engine = request.app.state.engine
-    return {'model': engine.model, 'residency': await engine.residency()}
+    return {'model': engine.model, 'residency': await engine.residency(), 'accepting':request.app.state.queue.accepting}
+
+
+class AdmissionChange(BaseModel):
+    model_config = ConfigDict(strict=True, extra='forbid')
+    accepting: bool
+    model: str
+
+
+@router.put('/api/admin/model/admission')
+async def set_admission(data: AdmissionChange, request: Request, token: Token):
+    with database() as db:
+        administrator(db, token)
+    if data.model != request.app.state.engine.model:
+        raise HTTPException(409, 'Модель изменилась; обновите обзор')
+    request.app.state.queue.accepting = data.accepting
+    return {'accepting':data.accepting}
 
 
 _lock = threading.Lock()
