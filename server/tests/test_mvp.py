@@ -123,7 +123,8 @@ def test_invalid_input_is_bounded_and_private(client):
     invalid = 'too-short'
     r = client.post('/api/auth/login', json={'name': 'test', 'password': invalid})
     assert r.status_code == 422 and invalid not in r.text
-    r = client.post('/api/auth/login', content=(b'a' * 65536 for _ in range(5)))
+    assert client.post('/api/auth/login', data={'name':'test'}).status_code == 415
+    r = client.post('/api/auth/login', headers={'Content-Type':'application/json'}, content=(b'a' * 65536 for _ in range(5)))
     assert r.status_code == 413
 
 

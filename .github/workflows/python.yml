@@ -1,7 +1,7 @@
 name: PrivateAI API and terminal
 on:
   pull_request:
-    paths: ['server/**', 'cli/**', 'tests/**', 'design/**', '.github/workflows/python.yml']
+    paths: ['server/**', 'shared/**', 'cli/**', 'tests/**', 'admin/**', 'android/**', 'design/**', 'deploy/**', '.dockerignore', '.github/workflows/python.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +20,33 @@ jobs:
       - run: python -m pip install -r server/requirements.txt -r cli/requirements.txt pytest==9.2.0
       - run: python -m pip check
       - run: python -m pytest -q
+      - run: docker compose -f deploy/docker-compose.yml config --quiet
+        env:
+          PRIVATEAI_DOMAIN: privateai.invalid
+          PRIVATEAI_MODEL: chat
+          PRIVATEAI_ENGINE_URL: http://engine:8080
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+      - run: ./android/gradlew -p android :app:assembleDebug :app:assembleRelease
+      - run: |
+          mkdir artifacts
+          cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/PrivateAI-Android-debug.apk
+          cd artifacts && sha256sum *.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PrivateAI-Android-debug
+          path: artifacts/
+          retention-days: 5
   windows:
     needs: test
     runs-on: windows-latest
