@@ -186,11 +186,22 @@ def project(client, root: Path, names: list[str], goal: str, *, approve, console
              'hashes': fingerprints(originals), 'results': [], 'done': False, 'read_only':read_only}
     if saved is not None:
         if saved['done']: raise ValueError('Задача уже завершена')
-        if any(state[k] != saved[k] for k in ('workspace','names','goal','server','hashes')):
+        if any(state[k] != saved[k] for k in ('workspace','names','goal','server')):
+            raise ValueError('Файлы или параметры изменились. Проверьте diff и начните новую задачу')
+        # The process may have exited between the atomic file replacement and its receipt.
+        pending = saved.get('pending_write')
+        if pending and state['hashes'] != saved['hashes']:
+            expected = list(saved['hashes'])
+            index = pending['index']
+            expected[index] = pending['sha256']
+            if state['hashes'] == expected:
+                saved = {**saved, 'hashes': expected, 'results': [*saved['results'], 'staged: ' + turn.files[index].name]}
+        if state['hashes'] != saved['hashes']:
             raise ValueError('Файлы или параметры изменились. Проверьте diff и начните новую задачу')
         # Old checkpoints did not record the original permission mode. Resume those read-only.
         read_only = read_only or saved.get('read_only', True)
         state = {**saved, 'read_only':read_only}; turn.results = list(state['results'])
+        state.pop('pending_write', None)
         console.print(f'Возобновление: завершено шагов {len(turn.results)}', markup=False)
         for result in turn.results: console.print(printable(result), markup=False)
     console.print(f'Проект: {root}\nСервер: {client.base_url}', markup=False)
@@ -242,6 +253,9 @@ def project(client, root: Path, names: list[str], goal: str, *, approve, console
             console.print(Syntax(printable('\n'.join(diff)), 'diff', word_wrap=True))
             if not approve(f'Записать {source.name} ({len(action.content)} символов)?'):
                 return
+            if save:
+                checksum = fingerprints([action.content.encode('utf8')])[0]
+                save({**state, 'pending_write': {'index': i, 'sha256': checksum}})
             backup = apply_file(root, source.name, originals[i], action.content)
             if backup:
                 console.print(f'Копия: {backup}', markup=False)

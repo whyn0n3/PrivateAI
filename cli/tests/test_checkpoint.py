@@ -42,6 +42,29 @@ def test_trust_does_not_authorize_write(tmp_path):
     assert not (tmp_path/'new.md').exists()
 
 
+def test_resume_after_write_before_receipt(tmp_path, monkeypatch):
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'profile'))
+    replies = iter([{'tool':'write_file', 'file':1, 'content':'approved'}, {'tool':'finish', 'report':'done'}])
+    with httpx.Client(base_url='http://local', transport=httpx.MockTransport(lambda _: httpx.Response(200,json=next(replies)))) as client:
+        def run(saved, save, approve):
+            project(client,tmp_path,['note.md'],'edit',console=Console(),approve=approve,saved=saved,save=save)
+        with checkpoint() as (task_id, saved, save):
+            def interrupt(state):
+                if state['results']:
+                    raise InterruptedError()
+                save(state)
+            with pytest.raises(InterruptedError): run(saved,interrupt,lambda _: True)
+        with checkpoint(task_id) as (_, saved, save):
+            assert saved['pending_write'] and (tmp_path/'note.md').read_text() == 'approved'
+            (tmp_path/'note.md').write_text('external')
+            with pytest.raises(ValueError, match='изменились'): run(saved,save,lambda _: True)
+            (tmp_path/'note.md').write_text('approved')
+            run(saved,save,lambda _: False)
+            run(saved,save,lambda _: True)
+        with checkpoint(task_id) as (_, saved, _):
+            assert saved['done'] and saved['results'] == ['staged: note.md'] and 'pending_write' not in saved
+
+
 def test_read_only_survives_resume(tmp_path):
     state = {}
     def broken(request): raise httpx.ReadError('offline')
