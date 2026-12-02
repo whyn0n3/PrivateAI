@@ -2,6 +2,9 @@ import json
 import os
 import subprocess
 import sys
+from typing import Literal
+from textual.worker import Worker
+from shared.document import Document
 from pathlib import Path
 from cli.documents import read_document
 from textual.events import Key
@@ -15,6 +18,9 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.theme import Theme
 from textual.screen import ModalScreen
 from textual.widgets import Footer, Input, Label, ListItem, ListView, LoadingIndicator, Markdown, Static, TextArea
+
+
+MOTION_LEVELS: dict[str, Literal['full','basic','none']] = {'full':'full', 'reduced':'basic', 'disabled':'none'}
 
 
 class DraftEditor(ModalScreen[str | None]):
@@ -74,17 +80,17 @@ class Workspace(App):
                                       background=colors['background'], surface=colors['surface'], panel=colors['surface'],
                                       foreground=colors['text'], dark=variant == 'dark'))
         self.client = client
-        self.animation_level = {'full': 'full', 'reduced': 'basic', 'disabled': 'none'}[motion]
+        self.animation_level = MOTION_LEVELS[motion]
         self.chat: str | None = None
         self.chats: list[dict] = []
         self.busy = False
-        self.worker_task = None
+        self.worker_task: Worker | None = None
         self.profile = 'chat'
         self.model = None
         self.motion = motion
-        self.failed_prompt = None
-        self.document = None
-        self.input_history = []
+        self.failed_prompt: str | None = None
+        self.document: Document | None = None
+        self.input_history: list[str] = []
         self.history_cursor = 0
         self.unsubmitted = ''
         self.commands = {'/new':tr('Новый диалог', 'New conversation'), '/history':tr('История', 'History'), '/theme':tr('Тема', 'Theme'), '/stop':tr('Остановка', 'Stop'),
@@ -245,9 +251,9 @@ class Workspace(App):
                     else:
                         env.pop('PRIVATEAI_TOKEN', None)
                         args = ['computer']
-                    result = subprocess.run([*binary, *args], env=env)
+                    completed = subprocess.run([*binary, *args], env=env)
                     if name == '/agent': input(tr('Enter — назад к чату', 'Press Enter to return to chat'))
-                self.status(tr('Код завершения: ', 'Exit status: ') + str(result.returncode))
+                self.status(tr('Код завершения: ', 'Exit status: ') + str(completed.returncode))
             except (OSError, EOFError, KeyboardInterrupt):
                 self.status(tr('Локальная операция прервана', 'Local operation interrupted'))
         elif name == '/history': self.action_sidebar()
@@ -272,7 +278,7 @@ class Workspace(App):
                     self.status(tr(f'{selected.name} будет отправлен со следующим вопросом · /detach для отмены', f'{selected.name} will accompany the next question · /detach to cancel'))
             self.push_screen(DraftEditor(selected.text, tr(f'{selected.name} → {self.client.base_url} · Ctrl+Enter прикрепить · Esc отменить', f'{selected.name} → {self.client.base_url} · Ctrl+Enter to attach · Esc to cancel'), read_only=True), attach)
         elif name == '/settings':
-            levels = {'full': 'full', 'reduced': 'basic', 'disabled': 'none'}
+            levels = MOTION_LEVELS
             if argument in levels:
                 self.motion = argument
                 self.animation_level = levels[argument]
@@ -338,7 +344,7 @@ class Workspace(App):
                 await timeline.remove_children()
             document = self.document
             await timeline.mount(self.bubble('user', document.message(prompt) if document else prompt), answer)
-            body = {'stream': True, 'chat_id': self.chat, 'messages': [{'role': 'user', 'content': prompt}]}
+            body: dict[str, object] = {'stream': True, 'chat_id': self.chat, 'messages': [{'role': 'user', 'content': prompt}]}
             if self.model: body['model'] = self.model
             if self.profile == 'code': body['temperature'] = 0.2
             endpoint = '/v1/chat/completions'

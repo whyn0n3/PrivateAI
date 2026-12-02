@@ -56,7 +56,7 @@ async def set_admission(data: AdmissionChange, request: Request, token: Token):
 
 _lock = threading.Lock()
 _cached = None
-_gpu_history = deque(maxlen=120)
+_gpu_history: deque[dict] = deque(maxlen=120)
 _until = 0.0
 _system_lock = threading.Lock()
 

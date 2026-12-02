@@ -58,6 +58,13 @@ $b.Add_Click({[IO.File]::WriteAllText($env:PRIVATEAI_QA_MARKER,$t.Text)})
             call('keyboard', [*args, entry, 'Второй ввод'])
             call('mouse', [*args, button, ''])
             assert marker.read_text('utf-8-sig') == 'Второй ввод'
+            try: call('close', [*args, title+' stale'])
+            except AssertionError: assert user32.IsWindow(hwnd)
+            else: raise AssertionError('Accepted stale window title')
+            call('maximize',[*args,title]); assert user32.IsZoomed(hwnd)
+            call('minimize',[*args,title]); assert user32.IsIconic(hwnd)
+            call('restore',[*args,title]); assert not user32.IsIconic(hwnd)
+            call('close',[*args,title]); fixture.wait(8)
             print('UIA and native mouse/keyboard messages: verified both results')
         finally:
             fixture.terminate(); fixture.wait(5)

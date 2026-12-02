@@ -315,7 +315,7 @@ async def complete(data: Completion, request: Request, user: User, token: Token)
             owned(db, chat, user['id'])
     prompt = data.messages[-1].content
     meta = {'id': f'chatcmpl-{uuid4().hex}', 'model': engine.model, 'created': int(time.time())}
-    timings = {}
+    timings: dict[str,float] = {}
 
     async def prepare_context():
         with database() as db:

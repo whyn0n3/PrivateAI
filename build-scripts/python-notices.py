@@ -4,7 +4,6 @@ from collections import deque
 from importlib.metadata import distribution
 from pathlib import Path
 
-from packaging.markers import default_environment
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
@@ -29,7 +28,7 @@ def notices(files):
         packages[name] = dist
         for raw in dist.requires or []:
             child = Requirement(raw)
-            if not child.marker or any(child.marker.evaluate({**default_environment(), 'extra': extra}) for extra in {'', *req.extras}):
+            if not child.marker or any(child.marker.evaluate({'extra': extra}) for extra in {'', *req.extras}):
                 child.marker = None
                 pending.append(child)
     for name, dist in sorted(packages.items()):
@@ -42,7 +41,7 @@ def notices(files):
         if not candidates and not license_name:
             raise ValueError(f'Missing license metadata and text: {name}')
         for candidate in sorted(candidates):
-            yield f'\n{candidate}\n' + dist.locate_file(candidate).read_text('utf8', errors='replace') + '\n'
+            yield f'\n{candidate}\n' + Path(str(dist.locate_file(candidate))).read_text('utf8', errors='replace') + '\n'
 
 
 if __name__ == '__main__':

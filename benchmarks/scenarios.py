@@ -11,9 +11,10 @@ from cli.main import address
 
 def probe(client, scenario):
     prompt = 'Прочитай числа и назови последнее: ' + '12 34 56 78 ' * 500
-    payload = {'messages': [{'role': 'user', 'content': prompt}], 'max_tokens': 16}
+    messages = [{'role': 'user', 'content': prompt}]
+    payload: dict[str,object] = {'messages':messages, 'max_tokens':16}
     if scenario == 'invalid-role':
-        payload['messages'][0]['role'] = 'assistant'
+        messages[0]['role'] = 'assistant'
         response = client.post('/v1/chat/completions', json=payload)
         return {'ok': response.status_code == 422, 'status': response.status_code}
     if scenario == 'long-context':
@@ -25,7 +26,7 @@ def probe(client, scenario):
             client.delete('/api/chats/' + result['chat_id']).raise_for_status()
 
     payload.update(stream=True, max_tokens=512)
-    payload['messages'][0]['content'] = 'Подробно перечисли числа от 1 до 200 словами.'
+    messages[0]['content'] = 'Подробно перечисли числа от 1 до 200 словами.'
     with client.stream('POST', '/v1/chat/completions', json=payload) as response:
         response.raise_for_status()
         chat = response.headers['x-chat-id']
@@ -37,7 +38,7 @@ def probe(client, scenario):
             raise ValueError('No content before disconnect')
     # A follow-up completion takes the same FIFO slot on the one-slot server.
     payload.update(stream=False, max_tokens=8)
-    payload['messages'][0]['content'] = 'Скажи да.'
+    messages[0]['content'] = 'Скажи да.'
     followup = client.post('/v1/chat/completions', json=payload).raise_for_status().json()
     client.delete('/api/chats/' + followup['chat_id']).raise_for_status()
     history = client.get('/api/chats/' + chat)

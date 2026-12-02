@@ -28,7 +28,7 @@ def analyze(client: httpx.Client, goal: str, documents: list[tuple[str, str]],
     # Model-supplied indices address immutable snapshots, never paths or commands.
     names = [name for name, _ in documents]
     seen: set[int] = set()
-    observations = []
+    observations: list[dict[str, int | str]] = []
     for number in range(1, len(documents) + 2):
         data = {'goal': goal, 'documents': names, 'observations': observations}
         result = client.post('/api/agent/step', json=data).raise_for_status().json()

@@ -4,6 +4,7 @@ import getpass
 import json
 import os
 import sys
+import io
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -58,9 +59,9 @@ def main():
     language_parser.add_argument('rest', nargs=argparse.REMAINDER)
     language, _ = language_parser.parse_known_args()
     os.environ['PRIVATEAI_LANGUAGE'] = language.lang
-    if not sys.stdin.isatty():
+    if isinstance(sys.stdin, io.TextIOWrapper) and not sys.stdin.isatty():
         sys.stdin.reconfigure(encoding='utf-8')
-    if not sys.stdout.isatty():
+    if isinstance(sys.stdout, io.TextIOWrapper) and not sys.stdout.isatty():
         sys.stdout.reconfigure(encoding='utf-8')
     parser = argparse.ArgumentParser(prog='privateai', description=tr('PrivateAI · терминальный клиент', 'PrivateAI · terminal client'))
     from shared.release import VERSION
@@ -123,7 +124,7 @@ def main():
     service = 'PrivateAI:' + args.server
     try:
         if args.command == 'licenses':
-            directory = Path(sys._MEIPASS) / 'cli' if getattr(sys, 'frozen', False) else Path(__file__).resolve().parents[1] / 'build'
+            directory = Path(getattr(sys, '_MEIPASS')) / 'cli' if getattr(sys, 'frozen', False) else Path(__file__).resolve().parents[1] / 'build'
             notices = directory / 'THIRD-PARTY-NOTICES.txt'
             print(notices.read_text('utf8')); return
         if args.command == 'ocr':
@@ -184,8 +185,8 @@ def main():
                         project(client, args.workspace, args.files, args.goal, console=Console(), **options,
                                 approve=lambda question: input(question + tr(' [да/нет] ', ' [yes/no] ')).strip().casefold() == tr('да', 'yes'))
             elif args.command == 'vision':
-                from cli.vision import analyze
-                print(visible(analyze(client, args.file, args.question)))
+                from cli.vision import analyze as analyze_image
+                print(visible(analyze_image(client, args.file, args.question)))
             elif args.command == 'agent':
                 from cli.agent import analyze, snapshot
                 documents = snapshot(args.files)

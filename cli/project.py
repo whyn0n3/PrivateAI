@@ -10,7 +10,7 @@ import httpx
 from pathlib import Path
 from uuid import uuid4
 
-from rich.console import Console
+from typing import Protocol
 from rich.syntax import Syntax
 
 from shared.project import Finish, InspectWorkspace, ProjectTurn, RunTests, Source, WriteFile, action_parser
@@ -97,6 +97,7 @@ def test_snapshot(files: list[Source], cancelled=lambda: False) -> str:
         proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
 
         def drain():
+            assert proc.stdout is not None
             with proc.stdout as pipe:
                 while block := pipe.read(4096):
                     output.extend(block[:max(0, 8192 - len(output))])
@@ -159,7 +160,12 @@ def location_for_listing(root: Path, name: str) -> Path:
     return path
 
 
-def project(client, root: Path, names: list[str], goal: str, *, approve, console: Console, read_only=False,
+class ProjectDisplay(Protocol):
+    def print(self, content: object, /, *, markup: bool = ..., highlight: bool = ...) -> None: ...
+    def rule(self, title: str, /) -> None: ...
+
+
+def project(client, root: Path, names: list[str], goal: str, *, approve, console: ProjectDisplay, read_only=False,
             cancelled=lambda: False, trusted=(), saved=None, save=None):
     if set(trusted) - {'inspect_workspace','run_tests'}:
         raise ValueError('Недопустимый доверенный инструмент')

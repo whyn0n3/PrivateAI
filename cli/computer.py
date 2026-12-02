@@ -3,6 +3,8 @@ import ctypes
 import multiprocessing as mp
 import os
 import time
+from collections.abc import Callable
+from functools import partial
 from ctypes import wintypes
 from .language import text as tr
 
@@ -28,6 +30,7 @@ def controls(hwnd, pid):
 
 
 def worker(channel, op, args):
+    payload: list | str
     try:
         from pywinauto import Desktop
         if op == 'windows':
@@ -35,6 +38,21 @@ def worker(channel, op, args):
                        if w.window_text() and w.process_id() != args[0]]
         else:
             hwnd, pid = args[:2]
+            if op in ('minimize','restore','maximize','close'):
+                selected = Desktop(backend='uia').window(handle=hwnd).wrapper_object()
+                if selected.process_id() != pid or selected.window_text()[:100] != args[2]:
+                    raise ValueError(tr('Окно изменилось', 'Window changed'))
+                pattern = selected.iface_window
+                if op == 'close':
+                    pattern.Close()  # Native close request; never force termination or confirm a save dialog.
+                    payload = tr('Закрытие запрошено; проверьте диалог сохранения.', 'Close requested; check for a save dialog.')
+                else:
+                    state = {'restore':0, 'maximize':1, 'minimize':2}[op]
+                    pattern.SetWindowVisualState(state)
+                    if pattern.CurrentWindowVisualState != state:
+                        raise ValueError(tr('Состояние окна не подтверждено','Window state not verified'))
+                    payload = tr('Состояние окна подтверждено','Window state verified')
+                channel.send((True, payload)); return
             items = controls(hwnd, pid)
             if op == 'inspect':
                 payload = [row[:4] for row in items]
@@ -150,7 +168,7 @@ def panel(server=None, token=None, motion='full'):
     if motion != 'disabled':
         root.attributes('-alpha',.5)
         for index in range(1,6):
-            root.after(index*(32 if motion=='full' else 16),lambda n=index: root.attributes('-alpha',.5+n*.1))
+            root.after(index*(32 if motion=='full' else 16),partial(root.attributes,'-alpha',.5+index*.1))
     hotkey = 0x502
     import threading
     stopped, ready, registered = threading.Event(), threading.Event(), threading.Event()
@@ -182,13 +200,15 @@ def panel(server=None, token=None, motion='full'):
     operations = 0
     paused = False
     plan = None
-    sequence = []
+    sequence: list[tuple[tuple,tuple,str]] = []
     step_number = 0
     running_sequence = False
     objective = ''
-    verified_order = []
+    verified_order: list[int] = []
     selected_grant = 0
-    windows, items, borders = [], [], []
+    windows: list[tuple[int,int,str]] = []
+    items: list[tuple] = []
+    borders: list[tk.Toplevel] = []
     status = tk.StringVar(value=tr('Выберите одно окно', 'Select one window'))
     clock = tk.StringVar()
     sequence_status = tk.StringVar(value=tr('Маршрут пуст', 'No steps selected'))
@@ -296,7 +316,7 @@ def panel(server=None, token=None, motion='full'):
                 if strip.winfo_exists(): strip.attributes('-alpha', alpha)
         if motion == 'full':
             for delay, alpha in [(200,.8),(400,.5),(600,.25)]:
-                root.after(delay, lambda a=alpha: fade(a))
+                root.after(delay, partial(fade, alpha))
         root.after(800, lambda: clear_borders() if snapshot == borders else None)
 
     def cancel():
@@ -323,14 +343,20 @@ def panel(server=None, token=None, motion='full'):
         nonlocal process, receiver, pending, deadline, plan
         if paused or process or stopped.is_set() or running_sequence:
             return
-        target_worker = worker
+        target_worker: Callable[...,object] = worker
+        args: list = []
         if op == 'windows':
             args = [os.getpid()]; items.clear(); item_box.set(''); item_box.configure(values=[])
         else:
             i = window_box.current()
             if i < 0: return
             args = list(windows[i][:2])
-            if op == 'inspect':
+            if op in ('minimize','restore','maximize','close'):
+                title = windows[i][2]
+                if not messagebox.askyesno(tr('Разрешить действие?', 'Allow this action?'), f'{op} · {title} · PID {windows[i][1]}', parent=root): return
+                if stopped.is_set() or paused: return
+                args.append(title)
+            elif op == 'inspect':
                 items.clear(); item_box.set(''); item_box.configure(values=[])
             else:
                 j = item_box.current()
@@ -343,7 +369,7 @@ def panel(server=None, token=None, motion='full'):
                         if not messagebox.askyesno(tr('Передать модели?', 'Send to model?'), f'{server}\n{target[1]}: {target[2]}\n' + tr('Задача: ', 'Task: ') + goal, parent=root): return
                         plan = (tuple(args), target, goal)
                     if not plan or plan[:2] != (tuple(args), target) or stopped.is_set(): return
-                    args = (server, token, plan[2], target, op == 'report'); target_worker = propose
+                    args = [server, token, plan[2], target, op == 'report']; target_worker = propose
                 else:
                     action = 'invoke' if target[1] == 'Button' else 'fill'
                     if op == 'suggested':
@@ -372,7 +398,7 @@ def panel(server=None, token=None, motion='full'):
             if active and motion=='full': progress.start(45)
             else: progress.stop()
         clock.set(tr('Операций: ', 'Operations: ') + f'{operations}   ·   {int(time.monotonic()-started)}' + tr(' с   ·   Стоп: ', ' s   ·   Stop: ') + 'Ctrl+Alt+F12')
-        if process and receiver.poll():
+        if process and receiver is not None and receiver.poll():
             try: ok, data = receiver.recv()
             except EOFError: ok, data = False, tr('Процесс завершился без результата', 'Process exited without a result')
             cancel()
@@ -433,6 +459,12 @@ def panel(server=None, token=None, motion='full'):
         start('inspect')
 
     window_box.bind('<<ComboboxSelected>>', change_window)
+    window_menu = ttk.Menubutton(bar,text=tr('Окно','Window'))
+    menu = tk.Menu(window_menu,tearoff=False); window_menu.configure(menu=menu)
+    for op, label in [('minimize',tr('Свернуть','Minimize')),('maximize',tr('Развернуть','Maximize')),
+                      ('restore',tr('Восстановить','Restore')),('close',tr('Запросить закрытие','Request close'))]:
+        menu.add_command(label=label,command=partial(start,op))
+    window_menu.pack(side='left')
     item_box.bind('<<ComboboxSelected>>', outline)
     for label, fn in [(tr('Окна', 'Windows'), lambda: start('windows')), (tr('Выполнить', 'Run'), lambda: start('action'))]:
         ttk.Button(bar,text=label,command=fn).pack(side='left')
