@@ -29,7 +29,7 @@
 | 23 | Структура | Монорепозиторий server/cli/android/admin/deploy/shared/design/tests | Структура развивается по мере реализации |
 | 24 | Память | MASTER_SPEC, AGENTS, архитектура, статус, задачи, handoff и changelog в Git | Поддерживать актуальность для каждой контрольной точки |
 | 25 | Git/GitHub | Рабочая ветка, приватный origin, черновой PR #1 и отдельные коммиты | Ревью и решение о слиянии |
-| 26 | CI/CD | Jobs test/windows/android, контейнер, контрольные суммы, draft release по тегу | Подпись и испытание фактического релиза; проверять CI именно на HEAD |
+| 26 | CI/CD | На `79d81ec` все три обязательные jobs прошли; тег из main допускает отдельные jobs Authenticode и APK signing, затем draft | Ключи владельца и испытание фактического релиза; проверять CI именно на HEAD |
 | 27 | Установка GPU | Скрипты bootstrap/install/update/backup/restore, Caddy, pinned GGUF и образ, systemd timer | Чистая Ubuntu A5000, повторный запуск, сертификат, удалённый restore/rollback |
 | 28 | Визуальная проверка | Playwright, Textual Pilot и Android Emulator, docs/screenshots | Физические устройства, слабая сеть, визуальные регрессии |
 | 29 | Документация | Русские руководства в docs/, быстрый старт и диагностика | Полный каталог документов §29 и испытание инструкций новичком |

@@ -3,7 +3,7 @@ on:
   push:
     tags: ['v[0-9]*']
   pull_request:
-    paths: ['server/**', 'shared/**', 'cli/**', 'tests/**', 'admin/**', 'android/**', 'design/**', 'deploy/**', '.dockerignore', '.github/workflows/python.yml']
+    paths: ['server/**', 'shared/**', 'cli/**', 'tests/**', 'admin/**', 'android/**', 'design/**', 'deploy/**', 'build-scripts/**', '.dockerignore', '.github/workflows/python.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -52,6 +52,12 @@ jobs:
           name: PrivateAI-Android-debug
           path: artifacts/
           retention-days: 5
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-android-input
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 1
   windows:
     needs: test
     runs-on: windows-latest
@@ -73,12 +79,10 @@ jobs:
           name: PrivateAI-Windows-x64
           path: dist/
           retention-days: 5
-  release:
+  release-gate:
     if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
     needs: [test, android, windows]
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,15 +91,69 @@ jobs:
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           git merge-base --is-ancestor HEAD origin/main
+  sign-android:
+    needs: release-gate
+    environment: release-signing
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"'
       - uses: actions/download-artifact@v4
         with:
+          name: unsigned-android-input
+          path: android/app/build/outputs/apk/release
+      - run: bash build-scripts/sign-android.sh
+        env:
+          PRIVATEAI_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PRIVATEAI_STORE_PASS: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          PRIVATEAI_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PRIVATEAI_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-android
+          path: |
+            signed/PrivateAI-Android.apk
+            signed/SHA256SUMS
+  sign-windows:
+    needs: release-gate
+    runs-on: windows-latest
+    environment: release-signing
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: PrivateAI-Windows-x64
+          path: dist
+      - run: ./build-scripts/sign-windows.ps1
+        env:
+          PRIVATEAI_PFX: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          PRIVATEAI_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+      - run: (Get-FileHash dist/PrivateAI-Windows-x64.exe).Hash.ToLower() + '  PrivateAI-Windows-x64.exe' | Set-Content -Encoding ascii dist/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-windows
+          path: dist/
+  release:
+    needs: [sign-windows, sign-android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: signed-*
           path: artifacts
       - name: Verify both archives and stage a draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd artifacts/PrivateAI-Windows-x64 && sha256sum -c SHA256SUMS)
-          (cd artifacts/PrivateAI-Android-debug && sha256sum -c SHA256SUMS)
-          cat artifacts/{PrivateAI-Windows-x64,PrivateAI-Android-debug}/SHA256SUMS > SHA256SUMS
+          (cd artifacts/signed-windows && sha256sum -c SHA256SUMS)
+          (cd artifacts/signed-android && sha256sum -c SHA256SUMS)
+          cat artifacts/{signed-windows,signed-android}/SHA256SUMS > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --verify-tag --draft --notes-file CHANGELOG.md \
-            artifacts/PrivateAI-Windows-x64/*.exe artifacts/PrivateAI-Android-debug/*.apk SHA256SUMS
+            artifacts/signed-windows/*.exe artifacts/signed-android/*.apk SHA256SUMS

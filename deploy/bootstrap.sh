@@ -7,6 +7,15 @@ if [[ ${1:-} != --apply ]]; then
   exit 0
 fi
 [[ $EUID == 0 ]] || { echo 'Нужны права root'; exit 1; }
+repo=$(realpath ..)
+# The timer executes files in this checkout as root. Never trust a writable checkout.
+unsafe=$(find "$repo" -xdev \( ! -user root -o -perm /022 -o -type l \) -print -quit)
+[[ -z $unsafe ]] || { echo 'Нужна отдельная root-owned копия без ссылок и групповой/общей записи'; exit 1; }
+ancestor=$(dirname "$repo")
+while [[ $ancestor != / ]]; do
+  [[ $(stat -c '%u' "$ancestor") == 0 ]] && (( (8#$(stat -c '%a' "$ancestor") & 8#022) == 0 )) || { echo 'Незащищённый родительский каталог'; exit 1; }
+  ancestor=$(dirname "$ancestor")
+done
 source /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 24.04 && $(uname -m) == x86_64 ]] || { echo 'Требуется Ubuntu 24.04 x86_64'; exit 1; }
 umask 022

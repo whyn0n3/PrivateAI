@@ -1,4 +1,5 @@
 # Продолжение
+После `4ed5685` см. `docs/RELEASE.md` и `docs/FIRST_SERVER.md`. Не публиковать релиз ради теста. Результаты нового CI проверять в PR №1; контрольная точка `79d81ec` полностью прошла обязательные jobs.
 Android: фото SAF → локальный JPEG → предпросмотр → Vision API. Собранный debug APK установлен на эмулятор; login/SSE/history прошли. Тест загрузки теперь дожидается sys.boot_completed и останавливает API даже при обрыве adb.
 База `79d81ec`; новый режим «По цели» отделён от существующего статического маршрута. Проверки: `python -m tests.computer_route --dynamic` и `python -m tests.computer_route`. Открытые критерии всех разделов перечислены в docs/COMPLIANCE.md.
 После `5a6db6b` добавлены per-user queue_limit и управление доступом в панели. Команды приёмки `python -m pytest -q` и `python -m tests.admin_browser`. Проверить удалённый запуск на актуальном HEAD, не путать отмену устаревшего run с ошибкой теста.
