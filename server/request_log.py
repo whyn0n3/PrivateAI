@@ -33,13 +33,15 @@ class FailureLog:
             status = 500
             raise
         finally:
-            if status is not None and status >= 400:
+            stream_error = scope.get('state', {}).get('stream_interrupted', False)
+            if status is not None and (status >= 400 or stream_error):
                 # scope['route'].path is the registered template, never the requested path.
                 route = getattr(scope.get('route'), 'path', None) or '(unmatched)'
                 entry = {'time': int(time.time()), 'route': route, 'status': status,
+                         'kind': 'sse' if stream_error else 'http',
                          'elapsed_ms': round(1000 * (time.monotonic() - started))}
                 scope['app'].state.failures.appendleft(entry)
-                logger.info('http_failure route=%s status=%d elapsed_ms=%d', route, status, entry['elapsed_ms'])
+                logger.info('request_failure kind=%s route=%s status=%d elapsed_ms=%d', entry['kind'], route, status, entry['elapsed_ms'])
 
 
 @router.get('/api/admin/errors')

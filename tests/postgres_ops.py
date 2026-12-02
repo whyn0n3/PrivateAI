@@ -28,6 +28,8 @@ def run():
             compose('exec','-T','api','python','-c',"from server.store import database\nwith database() as db: db.execute(\"insert into users(name,password) values('sample','unusable')\")")
             backup=cmd(bash,'backup.sh').splitlines()[-1]
             assert (cwd/backup).is_file()
+            size = (cwd/backup).stat().st_size
+            compose('exec','-T','api','python','-c',f"from server.backup_status import latest; r=latest(); assert r['backend']=='postgresql' and r['size']=={size}")
             compose('exec','-T','api','python','-c',"from server.store import database\nwith database() as db: db.execute(\"delete from users where name='sample'\")")
             cmd(bash,'restore.sh',backup)
             def sql(db,query): return compose('exec','-T','-u','postgres','db','psql','-U','privateai','-d',db,'-Atc',query)

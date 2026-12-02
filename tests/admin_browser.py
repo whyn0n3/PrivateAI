@@ -47,8 +47,11 @@ def run():
                     page.get_by_role('button', name='Войти').press('Enter')
                     if name == 'demo-user':
                         expect(page.get_by_role('status').last).to_contain_text('Требуются права')
+                        expect(page.get_by_role('button', name='Войти')).to_be_enabled()
                 expect(page.get_by_role('heading', name='Обзор сервера')).to_be_visible()
                 expect(page.locator('#residency')).to_contain_text('тестовый движок')
+                page.get_by_text('Резервная копия',exact=True).press('Enter')
+                expect(page.locator('#backup-status')).to_contain_text('не зарегистрированы')
                 page.get_by_text('Ошибки HTTP', exact=True).press('Enter')
                 expect(page.locator('#errors')).to_contain_text('HTTP 403')
                 page.get_by_text('Процессор, память и диск').click()
@@ -71,9 +74,12 @@ def run():
                 page.get_by_role('button', name='Подтвердить').click()
                 expect(page.get_by_role('button', name='Разблокировать')).to_be_visible()
                 page.get_by_label('Поиск пользователей').fill('')
-                page.screenshot(path='docs/screenshots/admin.png')
+                if screenshot := os.getenv('PRIVATEAI_ADMIN_SCREENSHOT'):
+                    page.screenshot(path=screenshot)
                 page.set_viewport_size({'width': 390, 'height': 844})
                 page.get_by_label('Переключить тему').click()
+                page.get_by_label('Анимации', exact=True).select_option('disabled')
+                assert page.locator('html').get_attribute('data-motion') == 'disabled'
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                 page.get_by_role('button', name='Создать приглашение').click()
                 expect(page.locator('output')).to_be_visible()
@@ -84,6 +90,7 @@ def run():
                 expect(page.get_by_text('Аккаунт удалён')).to_be_visible()
                 page.get_by_role('button', name='Выйти').click()
                 expect(page.get_by_role('button', name='Войти')).to_be_visible()
+                assert page.locator('html').get_attribute('data-motion') == 'disabled'
                 browser.close()
         finally:
             proc.terminate()

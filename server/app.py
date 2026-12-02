@@ -361,6 +361,7 @@ async def complete(data: Completion, request: Request, user: User, token: Token)
                     yield event({'content': part})
             save(''.join(parts))
         except (InferenceError, HTTPException):
+            request.state.stream_interrupted = True
             yield 'data: {"error":{"message":"Generation interrupted"}}\n\n'
             return
         yield event({}, 'stop')

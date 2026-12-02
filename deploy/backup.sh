@@ -11,6 +11,7 @@ with database() as db: print(db.execute("select current_database()").fetchone()[
     docker compose exec -T -u postgres db pg_dump -U privateai -d "$current" --format=custom --no-owner --no-acl >"$dir/database.partial"
     docker compose exec -T -u postgres db pg_restore --list <"$dir/database.partial" >/dev/null
     mv "$dir/database.partial" "$dir/database.pgdump"
+    docker compose exec -T api python -m server.backup_status postgresql "$(wc -c < "$dir/database.pgdump")"
     printf '%s\n' "$dir/database.pgdump"
     exit 0
 fi
@@ -22,5 +23,6 @@ mkdir -p backups
 dir=$(mktemp -d backups/run-XXXXXXXX)
 docker compose cp "api:/data/$name" "$dir/copy.partial"
 mv "$dir/copy.partial" "$dir/$name"
+docker compose exec -T api python -m server.backup_status sqlite "$(wc -c < "$dir/$name")"
 docker compose exec -T api rm "/data/$name"
 printf '%s\n' "$dir/$name"

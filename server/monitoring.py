@@ -9,12 +9,23 @@ from pathlib import Path
 
 import psutil
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from .access import Token, administrator
 from .store import database
+from . import backup_status
 
 router = APIRouter()
+
+
+@router.get('/api/admin/backup')
+def last_backup(token: Token):
+    with database() as db:
+        administrator(db, token)
+    try:
+        return {'latest': backup_status.latest()}
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, 'Не удалось прочитать отметку резервного копирования') from exc
 
 
 @router.get('/api/admin/model')

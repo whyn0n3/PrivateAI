@@ -45,7 +45,8 @@ async function refresh() {
     list.replaceChildren();
     for (const entry of failures.errors) {
       const item = document.createElement('li');
-      item.textContent = `${new Date(entry.time*1000).toLocaleTimeString()} · HTTP ${entry.status} · ${entry.route} · ${entry.elapsed_ms} мс`;
+      const failure = entry.kind === 'sse' ? `Обрыв генерации SSE (HTTP ${entry.status})` : `HTTP ${entry.status}`;
+      item.textContent = `${new Date(entry.time*1000).toLocaleTimeString()} · ${failure} · ${entry.route} · ${entry.elapsed_ms} мс`;
       list.append(item);
     }
     if (!list.children.length) list.textContent = 'Ошибок не зарегистрировано.';
@@ -79,6 +80,15 @@ byId('login').onsubmit = async event => {
 };
 byId('filter').oninput = render;
 byId('refresh').onclick = () => refresh().catch(() => {});
+async function refreshBackup() {
+  const output = byId('backup-status');
+  output.textContent = 'Загрузка…';
+  try {
+    const {latest} = await api('/api/admin/backup');
+    output.textContent = latest ? `${latest.backend} · ${new Date(latest.completed_at*1000).toLocaleString()} · ${latest.size} байт` : 'Завершённые копии не зарегистрированы';
+  } catch (error) { output.textContent = error.message; }
+}
+byId('backup').ontoggle = () => { if (byId('backup').open) refreshBackup(); };
 byId('cancel').onclick = () => byId('confirm').close();
 byId('apply').onclick = async () => {
   byId('confirm').close();
@@ -94,7 +104,19 @@ byId('logout').onclick = async () => {
   try { await api('/api/auth/logout','POST'); location.reload(); }
   catch (error) { notice(error.message); }
 };
-byId('theme').onclick = () => document.documentElement.classList.toggle('light');
+function displayPreference(key, value) {
+  try {
+    if (value === undefined) return localStorage.getItem(`privateai.${key}`);
+    localStorage.setItem(`privateai.${key}`, value);
+  } catch { /* The console also works when browser storage is unavailable. */ }
+}
+const root = document.documentElement;
+root.classList.toggle('light', displayPreference('theme') === 'light');
+byId('theme').onclick = () => displayPreference('theme', root.classList.toggle('light') ? 'light' : 'dark');
+const motion = byId('motion');
+motion.value = displayPreference('motion') || 'system';
+root.dataset.motion = motion.value || 'system';
+motion.onchange = () => { root.dataset.motion = motion.value; displayPreference('motion', motion.value); };
 
 async function openAccess(user) {
   selected = user; const dialog=byId('access'); const list=byId('credentials');

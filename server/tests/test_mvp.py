@@ -83,6 +83,41 @@ def test_error_log_redacts_paths_and_payloads(client):
     assert result.json()['errors'][0]['route'] == '/api/chats/{chat}'
 
 
+def test_backup_receipt_is_admin_only(client):
+    from server.backup_status import record
+    password = secrets.token_urlsafe()
+    with database() as db:
+        db.executemany('INSERT INTO users(name,password,admin) VALUES(?,?,?)',
+                       [('owner', passwords.hash(password), 1), ('reader', passwords.hash(password), 0)])
+    assert client.get('/api/admin/backup').status_code == 401
+    for name, expected in [('reader',403), ('owner',200)]:
+        access = client.post('/api/auth/login', json={'name':name,'password':password}).raise_for_status().json()
+        client.headers['Authorization'] = 'Bearer '+access['access_token']
+        assert client.get('/api/admin/backup').status_code == expected
+    assert client.get('/api/admin/backup').json() == {'latest':None}
+    record('sqlite', 4096)
+    row = client.get('/api/admin/backup').json()['latest']
+    assert set(row) == {'backend','size','completed_at'} and row['size'] == 4096
+
+
+def test_stream_failure_keeps_http_status_without_logging_content(client, monkeypatch):
+    from server.inference import InferenceError
+    password = secrets.token_urlsafe()
+    with database() as db:
+        db.execute('INSERT INTO users(name,password,admin) VALUES(?,?,1)', ('owner', passwords.hash(password)))
+    auth = client.post('/api/auth/login', json={'name':'owner','password':password}).json()
+    client.headers['Authorization'] = 'Bearer '+auth['access_token']
+    async def interrupted(*args, **kwargs):
+        yield 'private partial output'
+        raise InferenceError()
+    monkeypatch.setattr(app.state.engine, 'fragments', interrupted)
+    reply = client.post('/v1/chat/completions', json={'messages':[{'role':'user','content':'private input'}],'stream':True})
+    assert reply.status_code == 200 and 'Generation interrupted' in reply.text and '[DONE]' not in reply.text
+    events = client.get('/api/admin/errors').json()['errors']
+    assert events[0]['kind'] == 'sse' and events[0]['status'] == 200 and 'private' not in str(events)
+    assert not client.get('/api/chats').json()
+
+
 def test_chat_token_budget_before_sse(client, monkeypatch):
     import httpx
     import json
