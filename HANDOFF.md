@@ -1,2 +1,4 @@
 # Продолжение
 Ветка `feature/server`, исходная ревизия `9a3a320`. Перед работой сверить фактический HEAD (`git log -1`) и TASKS.md. Подготовка рабочей станции описана в SETUP_STATUS.md, локальный инвентарь не публикуется. Текущий этап — серверный Mock MVP. Для начала прочитайте AGENTS.md и PROJECT_STATUS.md. Реальные GPU-проверки ждут доступа к A5000.
+
+После коммита документации `3e50265` реализованы `server/`, `cli/` и тесты. Запуск и первичная регистрация — README.md. Тесты: `.venv/Scripts/python.exe -m pytest -q`. Для отдельной проверки EXE: `$env:PRIVATEAI_TEST_EXE='dist/PrivateAI-Windows-x64.exe'`, затем `.venv/Scripts/python.exe -m pytest -q tests/test_cli_http.py`. Бинарник пересобирается `pwsh -File cli/build.ps1`. Следующий клиентский этап — полноэкранный TUI, серверный — миграции, API-ключи и управление пользователями. Подключение настоящего движка описано в docs/MODEL_SETUP.md.

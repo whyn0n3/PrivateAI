@@ -1,0 +1,284 @@
+import asyncio
+import json
+import os
+import sqlite3
+import time
+from collections import deque
+from contextlib import aclosing, asynccontextmanager
+from typing import Annotated, Literal
+from uuid import uuid4
+
+from argon2.exceptions import VerifyMismatchError
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field, SecretStr
+from starlette.concurrency import run_in_threadpool
+
+from .queue import GenerationQueue
+from .inference import Inference, InferenceError
+from .store import database, digest, initialize, new_token, passwords
+
+
+class Credentials(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    password: SecretStr = Field(min_length=12, max_length=128)
+
+
+class Registration(Credentials):
+    invite: str = Field(min_length=1, max_length=128)
+
+
+class Message(BaseModel):
+    role: Literal['user', 'assistant', 'system']
+    content: str = Field(min_length=1, max_length=8192)
+
+
+class Completion(BaseModel):
+    messages: list[Message] = Field(min_length=1, max_length=32)
+    model: str | None = Field(default=None, max_length=128)
+    temperature: float = Field(default=0.7, ge=0, le=2)
+    max_tokens: int = Field(default=512, ge=1, le=2048)
+    stream: bool = False
+    chat_id: str | None = Field(default=None, max_length=64)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    engine = Inference()
+    app.state.engine = engine
+    initialize()
+    app.state.queue = GenerationQueue()
+    app.state.attempts = deque()
+    app.state.password_slots = asyncio.Semaphore(2)
+    app.state.dummy_hash = passwords.hash(new_token())
+    try:
+        yield
+    finally:
+        if engine.client:
+            await engine.client.aclose()
+
+
+app = FastAPI(title='PrivateAI', version='0.1.0', lifespan=lifespan)
+bearer = HTTPBearer()
+Token = Annotated[HTTPAuthorizationCredentials, Depends(bearer)]
+
+
+def current_user(token: Token) -> dict:
+    with database() as db:
+        row = db.execute('SELECT u.id,u.name,u.admin FROM sessions s JOIN users u ON u.id=s.owner '
+                         'WHERE s.hash=? AND s.expires>unixepoch()', (digest(token.credentials),)).fetchone()
+    if not row:
+        raise HTTPException(401, 'Сессия недействительна')
+    return dict(row)
+
+
+User = Annotated[dict, Depends(current_user)]
+
+
+def admission(request: Request) -> None:
+    attempts = app.state.attempts
+    now = time.monotonic()
+    while attempts and attempts[0][0] <= now - 60:
+        attempts.popleft()
+    host = request.client.host if request.client else ''
+    if len(attempts) >= 120 or sum(ip == host for _, ip in attempts) >= 12:
+        raise HTTPException(429, 'Повторите вход через минуту')
+    attempts.append((now, host))
+
+
+@app.get('/health')
+def health():
+    return {'status': 'ok'}
+
+
+@app.get('/ready')
+async def ready():
+    with database() as db:
+        db.execute('SELECT id FROM users LIMIT 1').fetchone()
+    if not await app.state.engine.ready():
+        raise HTTPException(503, 'Модель недоступна')
+    return {'inference': app.state.engine.mode, 'ready': True}
+
+
+@app.post('/api/admin/invites', status_code=201)
+def invite(user: User):
+    if not user['admin']:
+        raise HTTPException(403)
+    value = new_token()
+    with database() as db:
+        db.execute('DELETE FROM invites WHERE expires<=unixepoch()')
+        db.execute('INSERT INTO invites VALUES(?,unixepoch()+86400)', (digest(value),))
+    return {'invite': value}
+
+
+@app.post('/api/auth/register', status_code=201)
+async def register(data: Registration, request: Request):
+    admission(request)
+    code = digest(data.invite)
+    with database() as db:
+        if not db.execute('SELECT 1 FROM invites WHERE hash=? AND expires>unixepoch()', (code,)).fetchone():
+            raise HTTPException(403, 'Недействительное приглашение')
+    async with app.state.password_slots:
+        hashed = await run_in_threadpool(passwords.hash, data.password.get_secret_value())
+    with database() as db:
+        if not db.execute('DELETE FROM invites WHERE hash=? AND expires>unixepoch()', (code,)).rowcount:
+            raise HTTPException(403)
+        try:
+            db.execute('INSERT INTO users(name,password) VALUES(?,?)', (data.name, hashed))
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(409, 'Имя занято') from exc
+    return {'name': data.name}
+
+
+@app.post('/api/auth/login')
+async def login(data: Credentials, request: Request):
+    admission(request)
+    with database() as db:
+        row = db.execute('SELECT id,password FROM users WHERE name=?', (data.name,)).fetchone()
+    async with app.state.password_slots:
+        try:
+            await run_in_threadpool(passwords.verify, row['password'] if row else app.state.dummy_hash,
+                                    data.password.get_secret_value())
+        except VerifyMismatchError:
+            raise HTTPException(401, 'Неверное имя или пароль') from None
+    if not row:
+        raise HTTPException(401)
+    value = new_token()
+    with database() as db:
+        db.execute('DELETE FROM sessions WHERE expires<=unixepoch()')
+        db.execute('INSERT INTO sessions VALUES(?,?,unixepoch()+86400)', (digest(value), row['id']))
+    return {'access_token': value, 'token_type': 'bearer', 'expires_in': 86400}
+
+
+@app.post('/api/auth/logout')
+def logout(token: Token):
+    with database() as db:
+        db.execute('DELETE FROM sessions WHERE hash=?', (digest(token.credentials),))
+    return {'revoked': True}
+
+
+@app.get('/api/users/me')
+def me(user: User):
+    return user
+
+
+@app.get('/api/status')
+async def status(user: User):
+    q = app.state.queue
+    return {'inference': app.state.engine.mode, 'active': int(q.active is not None), 'queued': len(q.pending),
+            'positions': q.positions(user['id'])}
+
+
+@app.get('/v1/models')
+def models(user: User):
+    return {'object': 'list', 'data': [{'id': app.state.engine.model, 'object': 'model', 'owned_by': 'privateai'}]}
+
+
+@app.get('/api/chats')
+def chats(user: User):
+    with database() as db:
+        rows = db.execute('SELECT id,title FROM chats WHERE owner=? ORDER BY rowid DESC', (user['id'],))
+        return [dict(row) for row in rows]
+
+
+def owned(db, chat: str, owner: int):
+    if not db.execute('SELECT 1 FROM chats WHERE id=? AND owner=?', (chat, owner)).fetchone():
+        raise HTTPException(404, 'Диалог не найден')
+
+
+@app.get('/api/chats/{chat}')
+def history(chat: str, user: User):
+    with database() as db:
+        owned(db, chat, user['id'])
+        return [dict(row) for row in db.execute('SELECT role,content FROM messages WHERE chat=? ORDER BY id', (chat,))]
+
+
+@app.delete('/api/chats/{chat}')
+def delete(chat: str, user: User):
+    with database() as db:
+        if not db.execute('DELETE FROM chats WHERE id=? AND owner=?', (chat, user['id'])).rowcount:
+            raise HTTPException(404)
+    return {'deleted': True}
+
+
+@app.post('/v1/chat/completions')
+async def complete(data: Completion, request: Request, user: User):
+    engine = app.state.engine
+    if data.model not in (None, engine.model):
+        raise HTTPException(404, 'Неизвестная модель')
+    if data.messages[-1].role != 'user' or sum(len(m.content) for m in data.messages) > 16384:
+        raise HTTPException(422, 'Проверьте размер контекста и роль последнего сообщения')
+    if data.chat_id and (len(data.messages) != 1 or data.messages[0].role != 'user'):
+        raise HTTPException(422, 'Для продолжения передайте одно новое сообщение')
+    chat = data.chat_id or uuid4().hex
+    if data.chat_id:
+        with database() as db:
+            owned(db, chat, user['id'])
+    prompt = data.messages[-1].content
+    meta = {'id': f'chatcmpl-{uuid4().hex}', 'model': engine.model, 'created': int(time.time())}
+
+    def fragments():
+        context = [m.model_dump() for m in data.messages]
+        if data.chat_id:
+            remaining = 16384 - len(prompt)
+            with database() as db:
+                owned(db, chat, user['id'])
+                rows = db.execute('SELECT role,content FROM messages WHERE chat=? ORDER BY id DESC LIMIT 31', (chat,))
+                for row in rows:
+                    remaining -= len(row['content'])
+                    if remaining < 0:
+                        break
+                    context.insert(0, dict(row))
+        return engine.fragments(context, data.temperature, data.max_tokens)
+
+    def save(answer: str):
+        with database() as db:
+            if data.chat_id:
+                owned(db, chat, user['id'])
+            else:
+                db.execute('INSERT INTO chats VALUES(?,?,?)', (chat, user['id'], prompt[:80]))
+            db.executemany('INSERT INTO messages(chat,role,content) VALUES(?,?,?)',
+                           [(chat, m.role, m.content) for m in data.messages] + [(chat, 'assistant', answer)])
+
+    slot = app.state.queue.slot(user['id'], request)
+    if not data.stream:
+        async with slot:
+            try:
+                async with aclosing(fragments()) as source:
+                    answer = ''.join([part async for part in source])
+            except InferenceError as exc:
+                raise HTTPException(502, 'Сбой генерации') from exc
+            save(answer)
+            return {**meta, 'object': 'chat.completion', 'chat_id': chat,
+                    'choices': [{'index': 0, 'message': {'role': 'assistant', 'content': answer}, 'finish_reason': 'stop'}]}
+
+    def event(delta: dict, finish: str | None = None) -> str:
+        choice = {'index': 0, 'delta': delta, 'finish_reason': finish}
+        return 'data: ' + json.dumps({**meta, 'object': 'chat.completion.chunk', 'choices': [choice]}) + '\n\n'
+
+    async def stream():
+        yield event({'role': 'assistant'})
+        parts = []
+        try:
+            async with aclosing(fragments()) as source:
+                async for part in source:
+                    if await request.is_disconnected():
+                        return
+                    parts.append(part)
+                    yield event({'content': part})
+            save(''.join(parts))
+        except (InferenceError, HTTPException):
+            yield 'data: {"error":{"message":"Generation interrupted"}}\n\n'
+            return
+        yield event({}, 'stop')
+        yield 'data: [DONE]\n\n'
+
+    # Hold the FIFO slot for the entire ASGI response, including send failures.
+    class QueuedStream(StreamingResponse):
+        async def __call__(self, scope, receive, send):
+            async with slot:
+                await super().__call__(scope, receive, send)
+
+    return QueuedStream(stream(), media_type='text/event-stream', headers={
+        'X-Chat-ID': chat, 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})

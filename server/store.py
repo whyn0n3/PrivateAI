@@ -1,0 +1,62 @@
+import hashlib
+import os
+import secrets
+import sqlite3
+from contextlib import contextmanager
+from getpass import getpass
+
+from argon2 import PasswordHasher
+
+passwords = PasswordHasher()
+
+
+def digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def new_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+@contextmanager
+def database():
+    db = sqlite3.connect(os.environ.get('PRIVATEAI_DB', 'privateai.sqlite3'))
+    db.row_factory = sqlite3.Row
+    db.execute('PRAGMA foreign_keys=ON')
+    try:
+        with db:
+            yield db
+    finally:
+        db.close()
+
+
+def initialize() -> None:
+    with database() as db:
+        db.executescript('''
+        CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL,
+          password TEXT NOT NULL, admin INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, owner INTEGER NOT NULL
+          REFERENCES users ON DELETE CASCADE, expires INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS invites(hash TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY, owner INTEGER NOT NULL
+          REFERENCES users ON DELETE CASCADE, title TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS chats_owner ON chats(owner);
+        CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, chat TEXT NOT NULL
+          REFERENCES chats ON DELETE CASCADE, role TEXT NOT NULL, content TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat,id);
+        ''')
+
+
+if __name__ == '__main__':
+    import argparse
+
+    parser = argparse.ArgumentParser(description='Создать локальную учётную запись администратора')
+    parser.add_argument('name')
+    name = parser.parse_args().name
+    secret = getpass('Пароль (12–128 символов): ')
+    if not 1 <= len(name) <= 64 or not 12 <= len(secret) <= 128:
+        parser.error('Проверьте длину имени и пароля')
+    initialize()
+    with database() as db:
+        db.execute('INSERT INTO users(name,password,admin) VALUES(?,?,1)', (name, passwords.hash(secret)))
+    print('Администратор создан.')

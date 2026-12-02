@@ -1,0 +1,107 @@
+import argparse
+import getpass
+import json
+import os
+import sys
+from urllib.parse import urlsplit
+
+import httpx
+import keyring
+
+
+def address(value: str) -> str:
+    url = urlsplit(value)
+    if (not url.hostname or url.username or url.password or url.query or url.fragment
+            or url.path not in ('', '/') or url.scheme not in ('http', 'https')):
+        raise argparse.ArgumentTypeError('Укажите адрес сервера без пути и учётных данных')
+    if url.scheme == 'http' and url.hostname not in ('localhost', '127.0.0.1', '::1'):
+        raise argparse.ArgumentTypeError('Для удалённого сервера требуется HTTPS')
+    return value.rstrip('/')
+
+
+def visible(text: str) -> str:
+    return ''.join(c for c in text if c.isprintable() or c in '\n\t')
+
+
+def stream(client: httpx.Client, prompt: str, chat: str | None) -> str:
+    body = {'stream': True, 'messages': [{'role': 'user', 'content': prompt}], 'chat_id': chat}
+    with client.stream('POST', '/v1/chat/completions', json=body) as response:
+        response.raise_for_status()
+        for line in response.iter_lines():
+            if line == 'data: [DONE]':
+                print()
+                return response.headers['x-chat-id']
+            if line.startswith('data: '):
+                chunk = json.loads(line[6:])
+                if 'error' in chunk:
+                    raise ValueError('Сервер прервал генерацию. Проверьте /ready.')
+                delta = chunk['choices'][0]['delta']
+                print(visible(delta.get('content', '')), end='', flush=True)
+    raise ValueError('Соединение закрыто до окончания ответа')
+
+
+def main():
+    parser = argparse.ArgumentParser(prog='privateai', description='PrivateAI · терминальный клиент')
+    parser.add_argument('--server', type=address, default=os.getenv('PRIVATEAI_SERVER', 'http://127.0.0.1:8000'))
+    commands = parser.add_subparsers(dest='command', required=True)
+    commands.add_parser('login').add_argument('name')
+    commands.add_parser('register').add_argument('name')
+    for name in ('invite', 'history', 'status', 'logout', 'chat'):
+        commands.add_parser(name)
+    ask = commands.add_parser('ask')
+    ask.add_argument('prompt')
+    ask.add_argument('--chat-id')
+    commands.add_parser('show').add_argument('chat_id')
+    args = parser.parse_args()
+    service = 'PrivateAI:' + args.server
+    try:
+        with httpx.Client(base_url=args.server, timeout=150, trust_env=False) as client:
+            if args.command in ('login', 'register'):
+                body = {'name': args.name, 'password': getpass.getpass('Пароль: ')}
+                if args.command == 'register':
+                    body['invite'] = getpass.getpass('Приглашение: ')
+                result = client.post('/api/auth/' + args.command, json=body).raise_for_status().json()
+                if args.command == 'login':
+                    keyring.set_password(service, 'session', result['access_token'])
+                    print('Вход выполнен.')
+                else:
+                    print('Аккаунт создан. Выполните login.')
+                return
+            token = os.getenv('PRIVATEAI_TOKEN') or keyring.get_password(service, 'session')
+            if not token:
+                raise ValueError('Сначала выполните login')
+            client.headers['Authorization'] = 'Bearer ' + token
+            if args.command == 'ask':
+                stream(client, args.prompt, args.chat_id)
+            elif args.command == 'chat':
+                from rich.console import Console
+                from rich.panel import Panel
+                Console().print(Panel('Чат · /new — новый диалог · /exit — выход', title='PrivateAI', border_style='cyan'))
+                chat = None
+                while True:
+                    prompt = input('› ').strip()
+                    if prompt == '/exit':
+                        break
+                    if prompt == '/new':
+                        chat = None
+                    elif prompt:
+                        chat = stream(client, prompt, chat)
+            elif args.command == 'logout':
+                client.post('/api/auth/logout').raise_for_status()
+                if not os.getenv('PRIVATEAI_TOKEN'):
+                    keyring.delete_password(service, 'session')
+                print('Сессия отозвана.')
+            elif args.command == 'invite':
+                print(client.post('/api/admin/invites').raise_for_status().json()['invite'])
+            else:
+                route = {'status': '/api/status', 'history': '/api/chats',
+                         'show': '/api/chats/' + getattr(args, 'chat_id', '')}[args.command]
+                print(visible(json.dumps(client.get(route).raise_for_status().json(), ensure_ascii=False, indent=2)))
+    except (KeyboardInterrupt, EOFError):
+        sys.exit(130)
+    except (httpx.HTTPError, ValueError, keyring.errors.KeyringError) as exc:
+        sys.exit(visible(str(exc)))
+
+
+if __name__ == '__main__':
+    main()

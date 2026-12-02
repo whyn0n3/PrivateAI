@@ -1,2 +1,34 @@
 # PrivateAI
-Self-hosted AI platform
+
+<img src="design/logos/privateai.svg" width="64" alt="Знак PrivateAI">
+
+Многопользовательский чат для собственного сервера. В текущем срезе работают терминальный клиент Windows, потоковый API, приглашения и персональная история. Для разработки не нужны GPU или коммерческий API: ответ тестового движка явно помечен `[Mock Inference]`.
+
+## Локальный запуск в Windows PowerShell
+Из `C:\Projects\PrivateAI` (первую команду пропустите, если `.venv` уже существует):
+
+```powershell
+python3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r server/requirements.txt -r cli/requirements.txt
+$env:PRIVATEAI_ENV='development'
+$env:PRIVATEAI_INFERENCE='mock'
+.\.venv\Scripts\python.exe -m server.store admin
+.\.venv\Scripts\python.exe -m uvicorn server.app:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+`server.store admin` нужен один раз. Введите пароль длиной 12–128 символов. В новом окне из той же папки:
+
+```powershell
+.\dist\PrivateAI-Windows-x64.exe login admin
+.\dist\PrivateAI-Windows-x64.exe ask 'Проверка связи'
+.\dist\PrivateAI-Windows-x64.exe history
+.\dist\PrivateAI-Windows-x64.exe chat
+```
+
+В `chat` команда `/new` начинает отдельный диалог, `/exit` завершает клиент. `invite` выдаёт код для нового пользователя: передайте его приватно, затем пользователь выполняет `register имя` и `login имя`. Для адреса вне этого ПК укажите `--server https://ваш-домен` перед командой. Эта локальная конфигурация не предназначена для публичного развёртывания.
+
+Если EXE ещё не собран, замените ` .\dist\PrivateAI-Windows-x64.exe` на `.\.venv\Scripts\python.exe cli/main.py`. Для сборки установите `pyinstaller==6.22.3` в `.venv` и выполните `pwsh -File cli/build.ps1`. В Linux используйте `.venv/bin/python`; для сохранения входа нужен рабочий системный keyring.
+
+**Проверка:** `.\.venv\Scripts\python.exe -m pip install pytest==9.2.0`, затем `.\.venv\Scripts\python.exe -m pytest -q`. Ошибка подключения обычно означает, что первое окно закрыто; проверьте `Invoke-RestMethod http://127.0.0.1:8000/ready`.
+
+[API](docs/API.md) · [Модели](docs/MODEL_SELECTION.md) · [Подключение движка](docs/MODEL_SETUP.md) · [Состояние](PROJECT_STATUS.md) · [Продолжение разработки](HANDOFF.md)
