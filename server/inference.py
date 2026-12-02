@@ -1,5 +1,6 @@
 import asyncio
 import json
+import math
 import os
 from collections.abc import AsyncIterator
 from urllib.parse import urlsplit
@@ -88,7 +89,7 @@ class Inference:
             raise InferenceError() from exc
         raise ContextTooLong()
 
-    async def fragments(self, messages: list[dict], temperature: float, max_tokens: int) -> AsyncIterator[str]:
+    async def fragments(self, messages: list[dict], temperature: float, max_tokens: int, *, timings=None) -> AsyncIterator[str]:
         if self.client is None:
             for text in ('[Mock Inference] ', 'Получено: ', messages[-1]['content']):
                 yield text
@@ -103,6 +104,10 @@ class Inference:
                         return
                     if line.startswith('data: '):
                         chunk = json.loads(line[6:])
+                        if timings is not None and isinstance(chunk.get('timings'), dict):
+                            speed = chunk['timings'].get('predicted_per_second')
+                            if type(speed) in (int, float) and math.isfinite(speed) and speed > 0:
+                                timings['tokens_per_second'] = round(speed, 3)
                         text = chunk['choices'][0]['delta'].get('content')
                         if text is not None:
                             if not isinstance(text, str):

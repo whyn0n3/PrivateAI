@@ -278,6 +278,7 @@ class Workspace(App):
         self.failed_prompt = prompt
         timeline = self.query_one('#timeline')
         parts: list[str] = []
+        speed = None
         answer = Static('', classes='reply', markup=False)
         try:
             self.status('Ожидание ответа…')
@@ -303,6 +304,8 @@ class Workspace(App):
                         break
                     if line.startswith('data: '):
                         chunk = json.loads(line[6:])
+                        if 'tokens_per_second' in chunk:
+                            speed = chunk['tokens_per_second']
                         if 'error' in chunk:
                             raise ValueError('Сбой генерации')
                         parts.append(chunk['choices'][0]['delta'].get('content', ''))
@@ -314,7 +317,7 @@ class Workspace(App):
             await timeline.mount(self.bubble('assistant', ''.join(parts)))
             timeline.scroll_end(animate=False)
             await self.refresh_chats()
-            self.status('Ответ сохранён')
+            self.status('Ответ сохранён' if speed is None else f'Ответ сохранён · {speed:g} токенов/с')
         except (httpx.HTTPError, ValueError) as exc:
             self.status(f'Ошибка: {exc}')
         finally:

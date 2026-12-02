@@ -297,6 +297,7 @@ async def complete(data: Completion, request: Request, user: User, token: Token)
             owned(db, chat, user['id'])
     prompt = data.messages[-1].content
     meta = {'id': f'chatcmpl-{uuid4().hex}', 'model': engine.model, 'created': int(time.time())}
+    timings = {}
 
     async def prepare_context():
         with database() as db:
@@ -335,23 +336,24 @@ async def complete(data: Completion, request: Request, user: User, token: Token)
         async with slot as waited:
             context = await prepare_context()
             try:
-                async with aclosing(engine.fragments(context, data.temperature, data.max_tokens)) as source:
+                async with aclosing(engine.fragments(context, data.temperature, data.max_tokens, timings=timings)) as source:
                     answer = ''.join([part async for part in source])
             except InferenceError as exc:
                 raise HTTPException(502, 'Сбой генерации') from exc
             save(answer)
             return {**meta, 'object': 'chat.completion', 'chat_id': chat, 'queue_wait_ms': round(waited*1000,3),
+                    **timings,
                     'choices': [{'index': 0, 'message': {'role': 'assistant', 'content': answer}, 'finish_reason': 'stop'}]}
 
     def event(delta: dict, finish: str | None = None) -> str:
         choice = {'index': 0, 'delta': delta, 'finish_reason': finish}
-        return 'data: ' + json.dumps({**meta, 'object': 'chat.completion.chunk', 'choices': [choice]}) + '\n\n'
+        return 'data: ' + json.dumps({**meta, **(timings if finish else {}), 'object': 'chat.completion.chunk', 'choices': [choice]}) + '\n\n'
 
     async def stream(context):
         yield event({'role': 'assistant'})
         parts = []
         try:
-            async with aclosing(engine.fragments(context, data.temperature, data.max_tokens)) as source:
+            async with aclosing(engine.fragments(context, data.temperature, data.max_tokens, timings=timings)) as source:
                 async for part in source:
                     if await request.is_disconnected():
                         return

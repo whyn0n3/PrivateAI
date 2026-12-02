@@ -22,7 +22,7 @@ def test_probes_over_tcp(tmp_path, monkeypatch):
         db.execute("INSERT INTO users(id,name,password) VALUES(1,'benchmark','unused')")
         db.execute('INSERT INTO sessions(hash,owner,expires) VALUES(?,1,unixepoch()+60)', (digest(token),))
 
-    async def paced(self, messages, temperature, max_tokens):
+    async def paced(self, messages, temperature, max_tokens, *, timings=None):
         yield 'first'
         if max_tokens == 512:
             await asyncio.sleep(2)

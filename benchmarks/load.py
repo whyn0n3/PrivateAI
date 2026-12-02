@@ -21,6 +21,7 @@ async def run(base: str, tokens: list[str], rounds: int, label: str = ''):
                     'stream': True, 'max_tokens': 64}
             start = time.perf_counter()
             first = None
+            speed = None
             try:
                 async with client.stream('POST', '/v1/chat/completions', headers=headers, json=body) as r:
                     r.raise_for_status()
@@ -29,14 +30,18 @@ async def run(base: str, tokens: list[str], rounds: int, label: str = ''):
                         if line == 'data: [DONE]' and first is not None:
                             chat = r.headers['x-chat-id']
                             break
-                        if line.startswith('data: ') and json.loads(line[6:])['choices'][0]['delta'].get('content'):
-                            if first is None:
+                        if line.startswith('data: '):
+                            chunk = json.loads(line[6:])
+                            if 'tokens_per_second' in chunk:
+                                speed = chunk['tokens_per_second']
+                            if first is None and chunk['choices'][0]['delta'].get('content'):
                                 first = time.perf_counter() - start
                     else:
                         return {'error': 'incomplete'}
                 elapsed = time.perf_counter() - start
                 (await client.delete('/api/chats/' + chat, headers=headers)).raise_for_status()
-                return {'ttft': first, 'elapsed': elapsed, 'queue_ms': float(wait) if wait is not None else None}
+                return {'ttft': first, 'elapsed': elapsed, 'queue_ms': float(wait) if wait is not None else None,
+                        'tokens_per_second': speed}
             except httpx.HTTPStatusError as exc:
                 return {'error': str(exc.response.status_code)}
             except (httpx.HTTPError, ValueError, KeyError) as exc:
@@ -48,11 +53,13 @@ async def run(base: str, tokens: list[str], rounds: int, label: str = ''):
                 results.extend(await asyncio.gather(*(sample(tokens[i % len(tokens)]) for i in range(count))))
             ok = [x for x in results if 'elapsed' in x]
             waits = [x['queue_ms'] for x in ok if x['queue_ms'] is not None]
+            speeds = [x['tokens_per_second'] for x in ok if x['tokens_per_second'] is not None]
             print(json.dumps({'inference': mode, 'label':label, 'clients': count, 'accounts': min(len(tokens), count),
                               'attempts': len(results), 'success': len(ok),
                               'mean_ttft_s': statistics.mean(x['ttft'] for x in ok) if ok else None,
                               'mean_total_s': statistics.mean(x['elapsed'] for x in ok) if ok else None,
-                              'mean_queue_ms': statistics.mean(waits) if waits else None,
+                               'mean_queue_ms': statistics.mean(waits) if waits else None,
+                              'mean_tokens_per_second': statistics.mean(speeds) if speeds else None,
                               'errors': [x['error'] for x in results if 'error' in x]}))
 
 
