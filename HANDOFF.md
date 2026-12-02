@@ -1,4 +1,5 @@
 # Продолжение
+Проверка `python -m tests.android_emulator emulator-5586 --vision` прошла с выбором синтетического PNG, проверенным размером и неизменённой историей. Состояние последнего push проверяйте в PR №1.
 TLS-стенд: `python -m tests.https_gateway`. Панель и безопасный снимок: `python -m tests.computer_route --dynamic --screenshot`. Для проверки production ACME и firewall нужен отдельный Ubuntu-хост и домен.
 После `4ed5685` см. `docs/RELEASE.md` и `docs/FIRST_SERVER.md`. Не публиковать релиз ради теста. Результаты нового CI проверять в PR №1; контрольная точка `79d81ec` полностью прошла обязательные jobs.
 Android: фото SAF → локальный JPEG → предпросмотр → Vision API. Собранный debug APK установлен на эмулятор; login/SSE/history прошли. Тест загрузки теперь дожидается sys.boot_completed и останавливает API даже при обрыве adb.

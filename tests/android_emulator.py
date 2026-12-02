@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ET
+from uuid import uuid4
 from pathlib import Path
 
 import httpx
@@ -15,7 +16,7 @@ import httpx
 from server.store import database, initialize, passwords
 
 
-def run(serial):
+def run(serial, vision=False):
     if not re.fullmatch('emulator-[0-9]+', serial):
         raise ValueError('Выберите выделенный тестовый эмулятор')
     def adb(*args):
@@ -27,15 +28,16 @@ def run(serial):
         if time.monotonic() >= deadline: raise TimeoutError('Android не завершил загрузку')
         time.sleep(.5)
 
-    def find(text=None, edit=None):
+    def find(text=None, edit=None, picker=False):
         end = time.monotonic() + 15
         while time.monotonic() < end:
             adb('shell','rm','-f','/data/local/tmp/privateai-ui.xml')
             if b'dumped to:' not in adb('shell','uiautomator','dump','/data/local/tmp/privateai-ui.xml'):
                 continue
             nodes = ET.fromstring(adb('shell','cat','/data/local/tmp/privateai-ui.xml')).iter('node')
-            matches = [n for n in nodes if n.get('package') == 'ai.privateai.mobile' and (n.get('class') == 'android.widget.EditText' if edit is not None
-                                            else text in n.get('text', ''))]
+            packages = ('com.google.android.documentsui','com.android.documentsui') if picker else ('ai.privateai.mobile',)
+            matches = [n for n in nodes if n.get('package') in packages and (n.get('class') == 'android.widget.EditText' if edit is not None
+                                            else text in n.get('text', '') or (picker and text in n.get('content-desc','')))]
             if text:
                 matches.sort(key=lambda n: n.get('text') != text)
             index = edit or 0
@@ -65,6 +67,8 @@ def run(serial):
             sock.bind(('127.0.0.1',0)); port = sock.getsockname()[1]
         proc = subprocess.Popen([sys.executable,'-m','uvicorn','server.app:app','--port',str(port),'--log-level','error'])
         base = f'http://127.0.0.1:{port}'
+        filename = f'PrivateAI-{uuid4().hex[:8]}.png'
+        image_path = '/sdcard/Download/' + filename
         try:
             adb('reverse',f'tcp:{port}',f'tcp:{port}')
             adb('shell','input','keyevent','KEYCODE_WAKEUP'); adb('shell','wm','dismiss-keyguard')
@@ -79,14 +83,33 @@ def run(serial):
                 chat = client.get('/api/chats').json()[0]
                 assert client.get('/api/chats/'+chat['id']).json()[-1]['content'].endswith('AndroidSmoke')
             Path('docs/screenshots/android-chat.png').write_bytes(adb('exec-out','screencap','-p'))
+            if vision:
+                from PIL import Image
+                local = Path(tmp)/filename
+                Image.new('RGB',(120,80),'teal').save(local)
+                adb('push',str(local),image_path)
+                adb('shell','am','broadcast','-a','android.intent.action.MEDIA_SCANNER_SCAN_FILE','-d','file://'+image_path)
+                fill(0,'Describe'); tap(find('Фото')); tap(find('Show roots',picker=True)); tap(find('Downloads',picker=True))
+                tap(find(filename,picker=True)); find('Изображение выбрано локально')
+                tap(find('Отправить')); find('Передать снимок на анализ?'); find(base); tap(find('Анализировать'))
+                find('120×80'); tap(find('Готово'))
+                assert len(client_history(base,token)) == 1
+                print('Android Vision: system picker, preview, consent, Mock size and unchanged history passed')
             adb('shell','am','force-stop','ai.privateai.mobile')
             adb('shell','am','start','-n','ai.privateai.mobile/.ChatActivity'); find('История обновлена')
             tap(find('История')); fill(0,'Smoke'); tap(find('AndroidSmoke')); find('[Mock Inference]'); tap(find('Выйти')); find('Вы вышли')
             print('Android: login, SSE, second device, Keystore restore, history and logout passed')
         finally:
-            try: subprocess.run(['adb','-s',serial,'reverse','--remove',f'tcp:{port}'],timeout=10)
+            try:
+                if vision: subprocess.run(['adb','-s',serial,'shell','rm','-f',image_path],timeout=10)
+                subprocess.run(['adb','-s',serial,'reverse','--remove',f'tcp:{port}'],timeout=10)
             finally: proc.terminate(); proc.wait(10)
 
 
+def client_history(base,token):
+    with httpx.Client(base_url=base,trust_env=False,headers={'Authorization':'Bearer '+token}) as client:
+        return client.get('/api/chats').raise_for_status().json()
+
+
 if __name__ == '__main__':
-    run(sys.argv[1])
+    run(sys.argv[1], '--vision' in sys.argv)
