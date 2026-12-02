@@ -84,4 +84,8 @@
     <string name="confirm_install">Install verified update?</string>
     <string name="install_notice">The Android installer will open. You must confirm installation.</string>
     <string name="open_installer">Open installer</string>
+    <string name="latest_message">Jump to latest message</string>
+    <string name="regenerate">Try another answer</string>
+    <string name="regenerate_notice">Send the last question separately, without the previous messages? The original conversation will remain in history.</string>
+    <string name="copy_code">Copy code</string>
 </resources>

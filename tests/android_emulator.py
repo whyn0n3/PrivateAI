@@ -18,7 +18,7 @@ import httpx
 from server.store import database, initialize, passwords
 
 
-def run(serial, vision=False, update_apk=None, screenshot=None):
+def run(serial, vision=False, update_apk=None, screenshot=None, upgrade_apk=None):
     if not re.fullmatch('emulator-[0-9]+', serial):
         raise ValueError('Выберите выделенный тестовый эмулятор')
     def adb(*args):
@@ -141,6 +141,8 @@ def run(serial, vision=False, update_apk=None, screenshot=None):
                 print('Android Vision: system picker, preview, consent, Mock size and unchanged history passed')
             adb('shell','am','force-stop','ai.privateai.mobile')
             adb('reverse','--remove',f'tcp:{port}')
+            if upgrade_apk:
+                adb('install','-r',str(upgrade_apk))
             adb('shell','am','start','-n','ai.privateai.mobile/.ChatActivity'); find('Офлайн · сохранённая история')
             tap(find('История')); tap(find('AndroidSmoke')); find('Офлайн · локальная копия'); find('[Mock Inference]')
             adb('reverse',f'tcp:{port}',f'tcp:{port}'); adb('shell','am','force-stop','ai.privateai.mobile')
@@ -151,6 +153,11 @@ def run(serial, vision=False, update_apk=None, screenshot=None):
             tap(find('Удалить диалог')); tap(find('Отмена')); assert len(client_history(base,token)) == 1
             tap(find('Изменить')); tap(find('Удалить диалог')); tap(find('Удалить')); find('Диалог удалён')
             assert not client_history(base,token)
+            if upgrade_apk:
+                tap(find('Новый')); fill(0,'Variation'); tap(find('Отправить')); find('Ответ сохранён')
+                tap(find('Другой ответ')); tap(find('Отмена')); assert len(client_history(base,token)) == 1
+                tap(find('Другой ответ')); tap(find('Отправить')); find('Ответ сохранён')
+                assert len(client_history(base,token)) == 2
             tap(find('Выйти')); find('Вы вышли')
             print('Android: login, SSE, second device, Keystore restore, history and logout passed')
         finally:
@@ -174,5 +181,6 @@ if __name__ == '__main__':
     parser.add_argument('serial')
     parser.add_argument('--vision', action='store_true')
     parser.add_argument('--update-apk', type=Path, help='Debug APK 0.1.1 signed with the installed debug key')
+    parser.add_argument('--upgrade-apk', type=Path, help='Install the new debug APK over a legacy client before offline restore')
     parser.add_argument('--screenshot', type=Path, help='Explicit output path for the chat screenshot')
     run(**vars(parser.parse_args()))

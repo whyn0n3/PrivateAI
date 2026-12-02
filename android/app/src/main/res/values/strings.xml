@@ -84,4 +84,8 @@
     <string name="confirm_install">Установить проверенное обновление?</string>
     <string name="install_notice">Будет открыт системный установщик Android. Для установки потребуется ваше подтверждение.</string>
     <string name="open_installer">Открыть установщик</string>
+    <string name="latest_message">К последнему сообщению</string>
+    <string name="regenerate">Другой ответ</string>
+    <string name="regenerate_notice">Отправить последний вопрос отдельно, без предыдущих сообщений? Исходный диалог останется в истории.</string>
+    <string name="copy_code">Скопировать код</string>
 </resources>

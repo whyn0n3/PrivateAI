@@ -6,6 +6,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -139,9 +144,10 @@ class ChatState(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun clearSession() {
-        vault.clear(); token = ""; online = false; chat = null; lines.clear(); history.clear()
+    private suspend fun clearSession() {
+        token = ""; online = false; chat = null; lines.clear(); history.clear()
         models.clear(); model = ""; removeAttachment(); retryDraft = null; visionReport = null; offline = false; dismissUpdate()
+        withContext(Dispatchers.IO) { vault.clear() }
     }
 
     private fun operation(block: suspend () -> Unit) {
@@ -176,7 +182,8 @@ class ChatState(application: Application) : AndroidViewModel(application) {
         require(url.isHttps || url.host in setOf("127.0.0.1", "10.0.2.2")) { getApplication<Application>().getString(R.string.https_required) }
         base = url.toString().trimEnd('/')
         val result = JSONObject(fetch("/api/auth/login", JSONObject().put("name", name).put("password", password).put("device", "PrivateAI Android")))
-        vault.clearCache(); token = result.getString("access_token"); vault.save(base, token); online = true; notice = getApplication<Application>().getString(R.string.connected); loadHistory()
+        withContext(Dispatchers.IO) { vault.clearCache() }
+        token = result.getString("access_token"); vault.save(base, token); online = true; notice = getApplication<Application>().getString(R.string.connected); loadHistory()
     }
 
     private suspend fun loadHistory() {
@@ -275,6 +282,7 @@ private fun Screen(vm: ChatState) {
     var preview by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Conversation?>(null) }
     var deleting by remember { mutableStateOf<Conversation?>(null) }
+    var regenerate by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
     val haptics = LocalHapticFeedback.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.attach(uri) }
@@ -292,7 +300,8 @@ private fun Screen(vm: ChatState) {
                 TextButton(onClick = { vm.nextTheme() }) { Text(listOf(stringResource(R.string.dark), stringResource(R.string.light), "OLED")[theme]) }
             }
             Text(vm.notice, color = colors.primary, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            if (vm.busy && vm.motion == 0) LinearProgressIndicator(Modifier.fillMaxWidth())
+            AnimatedVisibility(vm.busy && vm.motion == 0, enter=fadeIn(tween(if (vm.motion == 0) 160 else 0)),
+                exit=fadeOut(tween(if (vm.motion == 0) 80 else 0))) { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             if (vm.busy && vm.motion != 0) Text(stringResource(R.string.working))
             if (!vm.online) {
                 OutlinedTextField(address, { address = it }, label = { Text(stringResource(R.string.address)) }, singleLine = true)
@@ -312,12 +321,19 @@ private fun Screen(vm: ChatState) {
                     }
                 } } else {
                     val list = rememberLazyListState()
+                    val scrolling = rememberCoroutineScope()
                     LaunchedEffect(vm.lines.size) { if (vm.lines.isNotEmpty()) list.scrollToItem(vm.lines.lastIndex) }
                     LazyColumn(Modifier.weight(1f), state=list, verticalArrangement = Arrangement.spacedBy(8.dp)) { items(vm.lines) { line ->
                         Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp)) { Text(if (line.role == "user") stringResource(R.string.you) else "PrivateAI", color = colors.primary)
                             SelectionContainer { if (line.role == "assistant") MessageBody(line.text) else Text(line.text) }
                         } }
                     } }
+                    if (list.canScrollForward) TextButton(onClick = { scrolling.launch {
+                        if (vm.motion == 0) list.animateScrollToItem(vm.lines.lastIndex) else list.scrollToItem(vm.lines.lastIndex)
+                    } }) { Text(stringResource(R.string.latest_message)) }
+                    if (!vm.busy && vm.chat != null && vm.lines.lastOrNull()?.role == "assistant" && !vm.offline && vm.retryDraft == null) {
+                        TextButton(onClick = { regenerate = true }) { Text(stringResource(R.string.regenerate)) }
+                    }
                     OutlinedTextField(draft, { draft = it }, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.message)) }, maxLines = 5)
                     if (!vm.busy && vm.retryDraft != null && draft.isEmpty()) TextButton(onClick = { draft = vm.takeRetryDraft() }) {
                         Text(stringResource(R.string.restore_draft))
@@ -342,6 +358,11 @@ private fun Screen(vm: ChatState) {
             Text("PrivateAI ${vm.versionName}"); TextButton(onClick={settings=false;vm.checkUpdate()}) { Text(stringResource(R.string.check_update)) }
             TextButton(onClick=vm::nextMotion) { Text(stringResource(R.string.motion, listOf(stringResource(R.string.full), stringResource(R.string.reduced), stringResource(R.string.disabled))[vm.motion])) }
         }},confirmButton={TextButton(onClick={settings=false}) { Text(stringResource(R.string.done)) }})
+        if (regenerate) AlertDialog(onDismissRequest={regenerate=false},title={Text(stringResource(R.string.regenerate))},
+            text={Text(stringResource(R.string.regenerate_notice))},confirmButton={TextButton(onClick={
+                regenerate=false
+                vm.lines.lastOrNull { it.role == "user" }?.text?.let { prompt -> vm.newChat(); vm.send(prompt) }
+            }) { Text(stringResource(R.string.send)) }},dismissButton={TextButton(onClick={regenerate=false}) { Text(stringResource(R.string.cancel)) }})
         editing?.let { item -> AlertDialog(onDismissRequest={editing=null},title={Text(stringResource(R.string.conversation))},text={Column {
             OutlinedTextField(title,{title=it},label={Text(stringResource(R.string.title))},singleLine=true)
             TextButton(onClick={editing=null; deleting=item}) { Text(stringResource(R.string.delete_chat)) }
@@ -371,10 +392,14 @@ private fun Screen(vm: ChatState) {
 
 @Composable
 private fun MessageBody(text: String) {
+    val clipboard = LocalClipboardManager.current
     Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
         text.split("```").forEachIndexed { index, part ->
             if (index % 2 == 1) Surface(color=MaterialTheme.colorScheme.surface,shape=MaterialTheme.shapes.small) {
-                Text(part.substringAfter('\n',part), Modifier.padding(8.dp),fontFamily=FontFamily.Monospace)
+                val code = part.substringAfter('\n',part)
+                Column { Text(code, Modifier.padding(8.dp),fontFamily=FontFamily.Monospace)
+                    TextButton(onClick={clipboard.setText(AnnotatedString(code))}) { Text(stringResource(R.string.copy_code)) }
+                }
             } else part.lines().forEach { line ->
                 when {
                     line.startsWith("# ") || line.startsWith("## ") -> Text(line.trimStart('#',' '),fontWeight=FontWeight.Bold)
