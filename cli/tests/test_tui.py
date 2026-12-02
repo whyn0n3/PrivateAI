@@ -33,6 +33,36 @@ def test_tui_conversation():
     asyncio.run(scenario())
 
 
+def test_retry_requires_confirmation_and_preserves_export(tmp_path):
+    writes = []
+    def handler(request):
+        if request.url.path == '/api/status':
+            return httpx.Response(200, json={'inference':'mock','queued':0})
+        if request.method == 'GET':
+            return httpx.Response(200, json=[])
+        writes.append(request.content)
+        if len(writes) == 1:
+            return httpx.Response(502)
+        return httpx.Response(200, headers={'X-Chat-ID':'test'}, text='data: [DONE]\n\n')
+    async def scenario():
+        async with httpx.AsyncClient(base_url='http://test', transport=httpx.MockTransport(handler)) as client:
+            app = Workspace(client, 'disabled')
+            async with app.run_test() as pilot:
+                app.query_one(Input).value = 'repeat me'
+                await pilot.press('enter'); await app.workers.wait_for_complete()
+                await app.command('/retry'); await pilot.press('escape')
+                assert len(writes) == 1
+                await app.command('/retry'); await pilot.press('ctrl+enter'); await app.workers.wait_for_complete()
+                assert len(writes) == 2 and app.chat == 'test' and app.failed_prompt is None
+                path = tmp_path/'chat.json'
+                await app.command('/export ' + str(path))
+                assert path.read_text('utf8') == '[]'
+                path.write_text('original', 'utf8')
+                await app.command('/export ' + str(path))
+                assert path.read_text('utf8') == 'original'
+    asyncio.run(scenario())
+
+
 def test_model_choice_and_code_profile():
     import json
     sent = []

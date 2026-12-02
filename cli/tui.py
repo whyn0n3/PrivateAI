@@ -14,12 +14,13 @@ from textual.widgets import Footer, Input, Label, ListItem, ListView, LoadingInd
 class DraftEditor(ModalScreen[str | None]):
     BINDINGS = [('ctrl+enter', 'send', 'Отправить'), ('escape', 'discard', 'Назад')]
 
-    def __init__(self, draft: str):
+    def __init__(self, draft: str, title='Сообщение · Ctrl+Enter отправить · Esc вернуться'):
         super().__init__()
         self.draft = draft
+        self.editor_title = title
 
     def compose(self) -> ComposeResult:
-        yield Label('Сообщение · Ctrl+Enter отправить · Esc вернуться')
+        yield Label(self.editor_title)
         yield TextArea(self.draft, id='long-draft', soft_wrap=True)
         yield Footer()
 
@@ -74,9 +75,12 @@ class Workspace(App):
         self.profile = 'chat'
         self.model = None
         self.motion = motion
+        self.failed_prompt = None
         self.commands = {'/new':'Новый диалог', '/history':'История', '/theme':'Тема', '/stop':'Остановка',
                          '/status':'Состояние сервера', '/model':'Модели сервера', '/chat':'Профиль Chat',
                          '/code':'Профиль Code', '/help':'Список команд', '/exit':'Выход', '/update':'Проверка обновления'}
+        self.commands.update({'/clear':'Очистить экран', '/settings':'Режим анимаций', '/permissions':'Права чата',
+                              '/save':'Сохранение истории', '/export':'Экспорт JSON в новый файл', '/retry':'Проверить и повторить запрос'})
 
     def get_system_commands(self, screen):
         yield from super().get_system_commands(screen)
@@ -131,7 +135,7 @@ class Workspace(App):
     def action_toggle_theme(self):
         self.theme = 'privateai-light' if self.theme == 'privateai-dark' else 'privateai-dark'
 
-    def action_edit_draft(self):
+    def action_edit_draft(self, initial=None, title='Сообщение · Ctrl+Enter отправить · Esc вернуться'):
         if self.busy: return
         draft = self.query_one('#draft',Input)
         def send(text):
@@ -139,11 +143,12 @@ class Workspace(App):
                 draft.value = ''
                 self.busy = True
                 self.worker_task = self.generate(text)
-        self.push_screen(DraftEditor(draft.value), send)
+        self.push_screen(DraftEditor(draft.value if initial is None else initial, title), send)
 
     async def action_new_chat(self):
         if not self.busy:
             self.chat = None
+            self.failed_prompt = None
             await self.query_one('#timeline').remove_children()
             self.status('Новый диалог')
             self.query_one(Input).focus()
@@ -163,6 +168,7 @@ class Workspace(App):
         for message in messages:
             await timeline.mount(self.bubble(message['role'], message['content']))
         self.chat = chat
+        self.failed_prompt = None
         timeline.scroll_end(animate=False)
         self.query_one(Input).focus()
 
@@ -190,6 +196,34 @@ class Workspace(App):
         elif name == '/history': self.action_sidebar()
         elif name == '/theme': self.action_toggle_theme()
         elif name == '/help': self.status(' · '.join(self.commands))
+        elif name == '/clear':
+            await self.query_one('#timeline').remove_children()
+            self.status('Экран очищен · история на сервере сохранена')
+        elif name == '/permissions':
+            self.status('Чат передаёт сообщения на выбранный сервер. Доступ к рабочему столу и изменение файлов не разрешены.')
+        elif name == '/settings':
+            levels = {'full': 'full', 'reduced': 'basic', 'disabled': 'none'}
+            if argument in levels:
+                self.motion = argument
+                self.animation_level = levels[argument]
+            self.status(f'Анимации: {self.motion} · /settings full|reduced|disabled')
+        elif name == '/save':
+            self.status(f'Диалог сохранён на сервере: {self.chat}' if self.chat else 'Нет завершённого диалога')
+        elif name == '/export':
+            if not self.chat or not argument.strip():
+                self.status('Откройте диалог и укажите /export путь.json'); return
+            try:
+                rows = (await self.client.get('/api/chats/' + self.chat)).raise_for_status().json()
+                with Path(argument.strip()).open('x', encoding='utf8') as output:
+                    json.dump(rows, output, ensure_ascii=False, indent=2)
+                self.status('JSON экспортирован')
+            except (OSError, ValueError, httpx.HTTPError) as exc:
+                self.status(f'Экспорт не выполнен: {exc}')
+        elif name == '/retry':
+            if self.failed_prompt:
+                self.action_edit_draft(self.failed_prompt, 'Проверьте историю перед повтором · Ctrl+Enter отправить ещё раз · Esc отменить')
+            else:
+                self.status('Нет неудавшегося запроса для повтора')
         elif name == '/update':
             from shared.release import Release, VERSION
             try:
@@ -222,6 +256,7 @@ class Workspace(App):
 
     @work(exclusive=True)
     async def generate(self, prompt: str):
+        self.failed_prompt = prompt
         timeline = self.query_one('#timeline')
         parts: list[str] = []
         answer = Static('', classes='reply', markup=False)
@@ -239,6 +274,7 @@ class Workspace(App):
                 async for line in result.aiter_lines():
                     if line == 'data: [DONE]':
                         self.chat = result.headers['x-chat-id']
+                        self.failed_prompt = None
                         break
                     if line.startswith('data: '):
                         chunk = json.loads(line[6:])
