@@ -18,6 +18,7 @@ STATE = Path(os.environ['LOCALAPPDATA']) / 'PrivateAI' / 'obsidian-local-4060'
 STATE.mkdir(parents=True, exist_ok=True)
 ENGINE = AI / 'llama.cpp/b12921/llama-server.exe'
 MODELS = {
+    'Qwen4': ('qwen4/Qwen4-35B-A3B-Uncensored-AD-IQ3_S.gguf', 'qwen4/mmproj-Qwen4-35B-A3B-F16.gguf'),
     '9B': ('Qwen3.5-9B-Heretic-Q4_K_M.gguf','Qwen3.5-9B-Heretic-mmproj-F16.gguf'),
     '4B': ('Qwen3.5-4B-heretic-Q5_K_M.gguf','mmproj-Qwen3.5-4B-heretic-Q8_0.gguf'),
 }
@@ -89,16 +90,33 @@ def start(client, name, args):
     if name=='model':
         subprocess.run(['nvidia-smi','--query-gpu=name,memory.free','--format=csv,noheader'],check=True)
         weights, projector = [AI/'models'/file for file in MODELS[args.model]]
-        for file in [ENGINE,weights]+([projector] if settings['vision'] else []):
+        engine = AI / 'llama.cpp/b13028/llama-server.exe' if args.model == 'Qwen4' else ENGINE
+        for file in [engine,weights]+([projector] if settings['vision'] else []):
             if not file.is_file(): raise FileNotFoundError(file)
-        cmd = [str(ENGINE),'-m',str(weights),'--host','127.0.0.1','--port','8080','--alias','chat','-np','1','-c',str(args.context),
+        cmd = [str(engine),'-m',str(weights),'--host','127.0.0.1','--port','8080','--alias','chat','-np','1','-c',str(args.context),
                '-ngl',str(args.layers),'--jinja','-fa','on','-ctk','q8_0','-ctv','q8_0','-b','256','-ub','128',
                '--reasoning', 'off' if args.profile=='Fast' else 'on', '--no-warmup','--cors-origins','localhost','--no-ui-mcp-proxy','--cache-ram','512','-lv','4']
-        if args.profile=='Reasoning': cmd += ['--reasoning-budget','48']
+        if args.model == 'Qwen4':
+            cmd[cmd.index('--reasoning') + 1] = 'auto'
+            cmd += ['--chat-template-kwargs', json.dumps({'enable_thinking': args.profile != 'Fast'})]
+            cmd += ['--n-cpu-moe', '33', '--ctx-checkpoints', '2', '--load-mode', 'mmap', '--lazy-mode', 'on']
+        if args.profile=='Reasoning' and args.model != 'Qwen4': cmd += ['--reasoning-budget','48']
         if settings['vision']: cmd += ['--mmproj',str(projector),'--no-mmproj-offload']
     else:
         env.update(PRIVATEAI_INFERENCE='llama.cpp',PRIVATEAI_ENV='development',PRIVATEAI_ENGINE_URL='http://127.0.0.1:8080',
+                   PRIVATEAI_MODEL_ID=Path(MODELS[settings['model']][0]).stem,
                    PRIVATEAI_CONTEXT=str(settings['context']),PRIVATEAI_MODEL='chat',PRIVATEAI_DB=str(STATE/'test.sqlite3'),PRIVATEAI_VISION=str(int(settings['vision'])))
+        if settings['model'] == 'Qwen4':
+            prompts = {}
+            for effort in ('off', 'low', 'high', 'xhigh'):
+                response = client.post('http://127.0.0.1:8080/apply-template', json={
+                    'messages': [{'role': 'user', 'content': 'One plus one?'}],
+                    'chat_template_kwargs': {'reasoning_effort': effort, 'enable_thinking': effort != 'off'},
+                })
+                if response.is_success and isinstance(response.json().get('prompt'), str):
+                    prompts[effort] = response.json()['prompt']
+            if len(set(prompts.values())) == 4:
+                env['PRIVATEAI_QWEN4_REASONING'] = '1'
         cmd = [sys.executable,'-m','uvicorn','server.app:app','--host','127.0.0.1','--port','8000','--workers','1','--no-access-log','--no-proxy-headers']
     logs = AI/'logs'; logs.mkdir(exist_ok=True)
     log = logs/f'{name}-{time.time_ns()}.log'

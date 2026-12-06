@@ -1,0 +1,11 @@
+services:
+  api:
+    environment:
+      PRIVATEAI_CONTEXT: ${PRIVATEAI_CONTEXT:-8192}
+      PRIVATEAI_MODEL_ID: ${PRIVATEAI_MODEL_ID:?Set the exact Qwen4 checkpoint and quantization}
+  engine:
+    image: ghcr.io/ggml-org/llama.cpp@sha256:7f8c400f41fee1d7599f54a3a1a81d5b52043de14b4809ae6c10dac1e75ffd41
+    environment:
+      LLAMA_ARG_MODEL: /models/${PRIVATEAI_WEIGHTS:?Set the verified GGUF filename}
+      LLAMA_ARG_CTX_SIZE: ${PRIVATEAI_CONTEXT:-8192}
+    command: ['--alias','chat','--host','0.0.0.0','--port','8080','-np','1','--jinja','--load-mode','mmap','--lazy-mode','on','--no-ui-mcp-proxy']

@@ -81,6 +81,8 @@ class ChatState(application: Application) : AndroidViewModel(application) {
     var chat by mutableStateOf<String?>(null); private set
     val lines = mutableStateListOf<Line>()
     val history = mutableStateListOf<Conversation>()
+    val efforts = mutableStateListOf<String>()
+    var effort by mutableStateOf("")
     val models = mutableStateListOf<String>()
     var model by mutableStateOf(""); private set
     var temperature by mutableFloatStateOf(.7f)
@@ -213,6 +215,11 @@ class ChatState(application: Application) : AndroidViewModel(application) {
         val available = JSONObject(fetch("/v1/models")).getJSONArray("data")
         models.clear(); repeat(available.length()) { models.add(available.getJSONObject(it).getString("id")) }
         if (model !in models) model = models.firstOrNull().orEmpty()
+        efforts.clear()
+        if (available.length() == 1) available.getJSONObject(0).optJSONArray("reasoning_efforts")?.let { values ->
+            repeat(values.length()) { efforts.add(values.getString(it)) }
+        }
+        if (effort !in efforts) effort = ""
     }
     fun refresh() = operation { loadHistory(); notice = if (offline) getApplication<Application>().getString(R.string.offline_history) else getApplication<Application>().getString(R.string.history_updated) }
     fun rename(id: String, title: String) = operation {
@@ -247,6 +254,7 @@ class ChatState(application: Application) : AndroidViewModel(application) {
         val body = JSONObject().put("stream", true).put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
         if (document != null) body.put("document", JSONObject().put("name", "document.txt").put("text", document))
         body.put("temperature",if (codeMode) 0.2 else temperature.toDouble()).put("max_tokens",maxTokens)
+        if (effort in efforts) body.put("reasoning_effort",effort)
         if (model.isNotEmpty()) body.put("model",model)
         chat?.let { body.put("chat_id", it) }
         val pending = request(if (document == null) "/v1/chat/completions" else "/api/chat/document", body)
@@ -260,7 +268,11 @@ class ChatState(application: Application) : AndroidViewModel(application) {
                     if (event == "data: [DONE]") break
                     if (!event.startsWith("data: ")) continue
                     val chunk = JSONObject(event.substring(6)); check(!chunk.has("error")) { getApplication<Application>().getString(R.string.generation_interrupted) }
-                    val part = chunk.getJSONArray("choices").getJSONObject(0).getJSONObject("delta").optString("content", "")
+                    val delta = chunk.getJSONArray("choices").getJSONObject(0).getJSONObject("delta")
+                    if (delta.optString("reasoning_content").isNotEmpty()) withContext(Dispatchers.Main) {
+                        notice = getApplication<Application>().getString(R.string.reasoning_active)
+                    }
+                    val part = delta.optString("content", "")
                     if (part.isNotEmpty()) { output.append(part); withContext(Dispatchers.Main) { lines[lines.lastIndex] = Line("assistant", output.toString()) } }
                 }
                 response.header("X-Chat-ID") ?: error(getApplication<Application>().getString(R.string.missing_id))
@@ -403,6 +415,9 @@ private fun Screen(vm: ChatState) {
                 FilterChip(selected=vm.codeMode,onClick={vm.codeMode=true},label={Text("Code")})
             }
             Text(stringResource(R.string.model),style=MaterialTheme.typography.labelLarge)
+            vm.efforts.forEach { value ->
+                TextButton(onClick={vm.effort = value}) { Text((if (vm.effort == value) "✓ " else "") + if (value == "off") "Instant" else value.uppercase()) }
+            }
             vm.models.forEach { name -> TextButton(onClick={vm.chooseModel(name)}) { Text((if (name == vm.model) "✓ " else "") + name) } }
             Text(stringResource(R.string.temperature, if(vm.codeMode) .2f else vm.temperature)); Slider(if(vm.codeMode) .2f else vm.temperature,{vm.temperature=it},enabled=!vm.codeMode,valueRange=0f..2f)
             Text(stringResource(R.string.token_limit, vm.maxTokens)); Slider(vm.maxTokens.toFloat(),{vm.maxTokens=it.toInt()},valueRange=32f..2048f)
