@@ -61,6 +61,7 @@ class Completion(BaseModel):
     model: str | None = Field(default=None, max_length=128)
     temperature: float = Field(default=0.7, ge=0, le=2)
     max_tokens: int = Field(default=512, ge=1, le=2048)
+    reasoning_effort: Literal['off', 'low', 'high', 'xhigh'] | None = None
     stream: bool = False
     chat_id: str | None = Field(default=None, max_length=64)
 
@@ -259,7 +260,7 @@ async def status(user: User):
 
 @app.get('/v1/models')
 def models(user: User):
-    return {'object': 'list', 'data': [{'id': app.state.engine.model, 'object': 'model', 'owned_by': 'privateai'}]}
+    return {'object': 'list', 'data': [{'id': app.state.engine.model, 'object': 'model', 'owned_by': 'privateai', **({'reasoning_efforts': app.state.engine.efforts} if app.state.engine.efforts else {})}]}
 
 
 @app.get('/api/chats')
@@ -303,7 +304,15 @@ def rename_chat(chat: str, data: ChatTitle, user: User):
 @app.post('/v1/chat/completions')
 async def complete(data: Completion, request: Request, user: User, token: Token):
     engine = app.state.engine
-    if data.model not in (None, engine.model):
+    options = {}
+    if data.reasoning_effort is not None:
+        if data.reasoning_effort not in engine.efforts:
+            raise HTTPException(422, 'Модель не поддерживает запрошенный уровень рассуждений')
+        options['chat_template_kwargs'] = {'reasoning_effort': data.reasoning_effort, 'enable_thinking': data.reasoning_effort != 'off'}
+    valid_models = {None, engine.model}
+    if engine.mode == 'llama.cpp':
+        valid_models.add('privateai-chat')  # Compatibility with saved client preferences.
+    if data.model not in valid_models:
         raise HTTPException(404, 'Неизвестная модель')
     if data.messages[-1].role != 'user' or sum(len(m.content) for m in data.messages) > 16384:
         raise HTTPException(422, 'Проверьте размер контекста и роль последнего сообщения')
@@ -332,7 +341,7 @@ async def complete(data: Completion, request: Request, user: User, token: Token)
                         break
                     context.insert(0, dict(row))
         try:
-            return await engine.fit_chat(context, data.max_tokens, data.chat_id is not None)
+            return await engine.fit_chat(context, data.max_tokens, data.chat_id is not None, **options)
         except ContextTooLong as exc:
             raise HTTPException(422, 'Запрос и резерв ответа превышают контекст модели') from exc
         except InferenceError as exc:
@@ -356,7 +365,7 @@ async def complete(data: Completion, request: Request, user: User, token: Token)
         async with slot as waited:
             context = await prepare_context()
             try:
-                async with aclosing(engine.fragments(context, data.temperature, data.max_tokens, timings=timings)) as source:
+                async with aclosing(engine.fragments(context, data.temperature, data.max_tokens, timings=timings, **options)) as source:
                     answer = ''.join([part async for part in source])
             except InferenceError as exc:
                 raise HTTPException(502, 'Сбой генерации') from exc
@@ -372,11 +381,17 @@ async def complete(data: Completion, request: Request, user: User, token: Token)
     async def stream(context):
         yield event({'role': 'assistant'})
         parts = []
+        stream_options = dict(options)
+        if engine.efforts:
+            stream_options['include_reasoning'] = True
         try:
-            async with aclosing(engine.fragments(context, data.temperature, data.max_tokens, timings=timings)) as source:
+            async with aclosing(engine.fragments(context, data.temperature, data.max_tokens, timings=timings, **stream_options)) as source:
                 async for part in source:
                     if await request.is_disconnected():
                         return
+                    if isinstance(part, dict):
+                        yield event(part)
+                        continue
                     parts.append(part)
                     yield event({'content': part})
             save(''.join(parts))

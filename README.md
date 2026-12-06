@@ -72,3 +72,5 @@ $env:PRIVATEAI_INFERENCE='mock'
 **Проверка:** `.\.venv\Scripts\python.exe -m pip install pytest==9.2.0`, затем `.\.venv\Scripts\python.exe -m pytest -q`. Ошибка подключения обычно означает, что первое окно закрыто; проверьте `Invoke-RestMethod http://127.0.0.1:8000/ready`.
 
 [API](docs/API.md) · [Модели](docs/MODEL_SELECTION.md) · [Подключение движка](docs/MODEL_SETUP.md) · [Состояние](PROJECT_STATUS.md) · [Продолжение разработки](HANDOFF.md)
+
+Экспериментальная миграция Qwen4 ведётся в feature/qwen4-migration. Кандидат, профили оборудования и результаты приёмки описаны в [QWEN4_MIGRATION.md](docs/QWEN4_MIGRATION.md). Рабочий профиль по умолчанию — Qwen3.5-4B Heretic.

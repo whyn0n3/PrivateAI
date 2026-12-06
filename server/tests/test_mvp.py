@@ -151,6 +151,8 @@ def test_chat_token_budget_before_sse(client, monkeypatch):
         db.execute('INSERT INTO sessions(hash,owner,expires) VALUES(?,1,unixepoch()+60)', (digest(token),))
     client.headers['Authorization'] = 'Bearer ' + token
     engine = app.state.engine
+    unsupported = {'messages': [{'role': 'user', 'content': 'test'}], 'reasoning_effort': 'xhigh'}
+    assert client.post('/v1/chat/completions', json=unsupported).status_code == 422
     prompts = []
     def backend(request):
         messages = json.loads(request.content)['messages']

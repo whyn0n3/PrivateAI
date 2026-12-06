@@ -4,7 +4,7 @@ import subprocess
 import httpx
 import keyring
 from accounts import VAULT
-from profile import AI, owned
+from profile import AI, REPO, owned
 
 if __name__=='__main__':
     base='http://127.0.0.1:8000'
@@ -14,7 +14,10 @@ if __name__=='__main__':
         login=client.post('/api/auth/login',json={'name':'local-user','password':password,'device':'Local Windows TUI'}).raise_for_status()
         token=login.json()['access_token']
         try:
-            subprocess.run([str(AI/'clients/v0.1.0-beta.2/PrivateAI-Windows-x64-unsigned.exe'),'--server',base,'tui'],
+            executable = REPO / "dist/PrivateAI-Windows-x64.exe"
+            if not executable.is_file():
+                executable = AI/'clients/v0.1.0-beta.2/PrivateAI-Windows-x64-unsigned.exe'
+            subprocess.run([str(executable),'--server',base,'tui'],
                            env={**os.environ,'PRIVATEAI_TOKEN':token},check=True)
         finally:
             client.post('/api/auth/logout',json={},headers={'Authorization':'Bearer '+token})

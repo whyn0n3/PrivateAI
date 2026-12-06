@@ -18,7 +18,7 @@ from textual.suggester import SuggestFromList
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.theme import Theme
 from textual.screen import ModalScreen
-from textual.widgets import Footer, Input, Label, ListItem, ListView, LoadingIndicator, Markdown, Static, TextArea
+from textual.widgets import Collapsible, Footer, Input, Label, ListItem, ListView, LoadingIndicator, Markdown, Static, TextArea
 
 
 MOTION_LEVELS: dict[str, Literal['full','basic','none']] = {'full':'full', 'reduced':'basic', 'disabled':'none'}
@@ -88,6 +88,7 @@ class Workspace(App):
         self.busy = False
         self.worker_task: Worker | None = None
         self.profile = 'chat'
+        self.effort = None
         self.model = None
         self.motion = motion
         self._narrow = False
@@ -322,6 +323,15 @@ class Workspace(App):
             except (httpx.HTTPError,ValueError) as exc: self.status(tr('Не удалось проверить обновление: ', 'Update check failed: ')+str(exc))
         elif name in ('/chat','/code'):
             self.profile = name[1:]; self.status(tr('Профиль генерации: ', 'Generation profile: ') + self.profile)
+        elif name == '/reasoning':
+            try:
+                rows = (await self.client.get('/v1/models')).raise_for_status().json()['data']
+                efforts = next((r.get('reasoning_efforts', []) for r in rows if self.model in (None, r['id'])), [])
+                if argument in efforts:
+                    self.effort = argument
+                self.status(tr('Рассуждения', 'Reasoning') + f" · {self.effort or 'default'} · " + ', '.join(efforts))
+            except httpx.HTTPError as exc:
+                self.status(str(exc))
         elif name in ('/status','/model'):
             try:
                 if name == '/status':
@@ -359,11 +369,14 @@ class Workspace(App):
             await timeline.mount(self.bubble('user', document.message(prompt) if document else prompt), answer)
             body: dict[str, object] = {'stream': True, 'chat_id': self.chat, 'messages': [{'role': 'user', 'content': prompt}]}
             if self.model: body['model'] = self.model
+            if self.effort: body['reasoning_effort'] = self.effort
             if self.profile == 'code': body['temperature'] = 0.2
             endpoint = '/v1/chat/completions'
             if document:
                 endpoint = '/api/chat/document'
                 body['document'] = document.model_dump()
+            reasoning_parts = []
+            reasoning_text = Static(markup=False)
             async with self.client.stream('POST', endpoint, json=body) as result:
                 result.raise_for_status()
                 async for line in result.aiter_lines():
@@ -378,7 +391,13 @@ class Workspace(App):
                             speed = chunk['tokens_per_second']
                         if 'error' in chunk:
                             raise ValueError(tr('Сбой генерации', 'Generation failed'))
-                        parts.append(chunk['choices'][0]['delta'].get('content', ''))
+                        delta = chunk['choices'][0]['delta']
+                        if delta.get('reasoning_content'):
+                            if not reasoning_parts:
+                                await timeline.mount(Collapsible(reasoning_text, title=tr('Рассуждения', 'Reasoning')), before=answer)
+                            reasoning_parts.append(delta['reasoning_content'])
+                            reasoning_text.update(''.join(reasoning_parts))
+                        parts.append(delta.get('content', ''))
                         answer.update(''.join(parts))
                         timeline.scroll_end(animate=False)
                 else:
